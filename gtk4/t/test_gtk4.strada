@@ -1,0 +1,150 @@
+use lib ".";
+use lib "..";
+use gtk4;
+
+our int $passed = 0;
+our int $failed = 0;
+
+func ok(int $cond, str $msg) void {
+    if ($cond) {
+        $passed = $passed + 1;
+        say("ok " . ($passed + $failed) . " - " . $msg);
+    } else {
+        $failed = $failed + 1;
+        say("not ok " . ($passed + $failed) . " - " . $msg);
+    }
+}
+
+func main() int {
+    ok(gtk4::major_version() == 4, "GTK major version is 4 (" . gtk4::version_string() . ")");
+
+    my int $app = gtk4::application_new("org.strada.gtk4.test", gtk4::APP_FLAGS_NON_UNIQUE());
+    ok($app != 0, "application_new returns non-zero handle");
+
+    my hash %state = ("activated" => 0, "idle_ran" => 0, "entry_changed" => 0);
+
+    gtk4::application_on_activate($app, func (int $a) void {
+        $state{"activated"} = 1;
+
+        my int $win = gtk4::application_window_new($a);
+        ok($win != 0, "application_window_new returns non-zero handle");
+
+        gtk4::window_set_title($win, "GTK4 Test");
+        ok(gtk4::window_get_title($win) eq "GTK4 Test", "window title round-trip");
+
+        gtk4::window_set_default_size($win, 500, 350);
+        my scalar $sz = gtk4::window_get_default_size($win);
+        ok(defined($sz) && $sz->{"width"} == 500 && $sz->{"height"} == 350, "window default_size round-trip");
+
+        # CSS loading & widget classes
+        ok(gtk4::css_load_global(".test-cls { color: red; }") == 1, "css_load_global succeeded");
+        gtk4::widget_add_css_class($win, "test-cls");
+        ok(gtk4::widget_has_css_class($win, "test-cls") == 1, "widget_add_css_class / has_css_class");
+        gtk4::widget_remove_css_class($win, "test-cls");
+        ok(gtk4::widget_has_css_class($win, "test-cls") == 0, "widget_remove_css_class");
+
+        # Box & Labels & Buttons
+        my int $vbox = gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), 8);
+        my int $lbl = gtk4::label_new("Hello");
+        ok(gtk4::label_get_text($lbl) eq "Hello", "label_get_text");
+        gtk4::label_set_text($lbl, "Updated");
+        ok(gtk4::label_get_text($lbl) eq "Updated", "label_set_text");
+
+        my int $btn = gtk4::button_new_with_label("Click");
+        ok(gtk4::button_get_label($btn) eq "Click", "button_get_label");
+        gtk4::button_set_label($btn, "Clicked");
+        ok(gtk4::button_get_label($btn) eq "Clicked", "button_set_label");
+
+        # CheckButton, ToggleButton, Switch
+        my int $chk = gtk4::check_button_new_with_label("Opt");
+        gtk4::check_button_set_active($chk, 1);
+        ok(gtk4::check_button_get_active($chk) == 1, "check_button active round-trip");
+
+        my int $tbtn = gtk4::toggle_button_new_with_label("Toggle");
+        gtk4::toggle_button_set_active($tbtn, 1);
+        ok(gtk4::toggle_button_get_active($tbtn) == 1, "toggle_button active round-trip");
+
+        my int $sw = gtk4::switch_new();
+        gtk4::switch_set_active($sw, 1);
+        ok(gtk4::switch_get_active($sw) == 1, "switch active round-trip");
+
+        # Entry + signal callback
+        my int $ent = gtk4::entry_new();
+        gtk4::entry_on_changed($ent, func (int $e) void {
+            $state{"entry_changed"} = $state{"entry_changed"} + 1;
+        });
+        gtk4::entry_set_text($ent, "Strada GTK 4");
+        ok(gtk4::entry_get_text($ent) eq "Strada GTK 4", "entry text round-trip");
+        ok($state{"entry_changed"} >= 1, "entry changed signal invoked Strada closure");
+
+        # TextView
+        my int $tv = gtk4::text_view_new();
+        gtk4::text_view_set_text($tv, "Line A\nLine B");
+        ok(gtk4::text_view_get_text($tv) eq "Line A\nLine B", "text_view text round-trip");
+
+        # SpinButton, Scale, ProgressBar
+        my int $spin = gtk4::spin_button_new_with_range(0.0, 100.0, 1.0);
+        gtk4::spin_button_set_value($spin, 42.0);
+        ok(gtk4::spin_button_get_value_as_int($spin) == 42, "spin_button round-trip");
+
+        my int $scale = gtk4::scale_new_with_range(gtk4::ORIENTATION_HORIZONTAL(), 0.0, 100.0, 1.0);
+        gtk4::scale_set_value($scale, 64.0);
+        ok(gtk4::scale_get_value($scale) > 63.5 && gtk4::scale_get_value($scale) < 64.5, "scale round-trip");
+
+        my int $pbar = gtk4::progress_bar_new();
+        gtk4::progress_bar_set_fraction($pbar, 0.5);
+        ok(gtk4::progress_bar_get_fraction($pbar) > 0.49 && gtk4::progress_bar_get_fraction($pbar) < 0.51, "progress_bar round-trip");
+
+        # DropDown
+        my int $dd = gtk4::drop_down_new_from_strings(["Alpha", "Beta", "Gamma"]);
+        gtk4::drop_down_set_selected($dd, 2);
+        ok(gtk4::drop_down_get_selected($dd) == 2, "drop_down selected index");
+        ok(gtk4::drop_down_get_selected_string($dd) eq "Gamma", "drop_down selected string");
+
+        # Stack & Notebook
+        my int $stack = gtk4::stack_new();
+        gtk4::stack_add_titled($stack, $lbl, "first", "First");
+        gtk4::stack_add_titled($stack, $btn, "second", "Second");
+        gtk4::stack_set_visible_child_name($stack, "second");
+        ok(gtk4::stack_get_visible_child_name($stack) eq "second", "stack visible child name");
+
+        my int $nb = gtk4::notebook_new();
+        gtk4::notebook_append_page_text($nb, $chk, "Tab 1");
+        gtk4::notebook_append_page_text($nb, $tbtn, "Tab 2");
+        ok(gtk4::notebook_get_n_pages($nb) == 2, "notebook n_pages == 2");
+
+        gtk4::box_append($vbox, $stack);
+        gtk4::box_append($vbox, $nb);
+        gtk4::box_append($vbox, $sw);
+        gtk4::box_append($vbox, $ent);
+        gtk4::box_append($vbox, $tv);
+        gtk4::box_append($vbox, $spin);
+        gtk4::box_append($vbox, $scale);
+        gtk4::box_append($vbox, $pbar);
+        gtk4::box_append($vbox, $dd);
+        gtk4::window_set_child($win, $vbox);
+
+        # Verify idle_add fires inside GLib main loop and quits cleanly
+        gtk4::idle_add(func () int {
+            $state{"idle_ran"} = 1;
+            gtk4::window_destroy($win);
+            gtk4::application_quit($a);
+            return 0;
+        });
+    });
+
+    my int $rc = gtk4::application_run($app);
+    gtk4::object_unref($app);
+
+    ok($rc == 0, "application_run exited with status 0");
+    ok($state{"activated"} == 1, "activate callback executed");
+    ok($state{"idle_ran"} == 1, "idle_add callback executed and quit cleanly");
+
+    say("1.." . ($passed + $failed));
+    if ($failed > 0) {
+        say("FAILED: " . $failed . " test(s)");
+        return 1;
+    }
+    say("All " . $passed . " gtk4 tests passed!");
+    return 0;
+}

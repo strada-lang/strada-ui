@@ -1,0 +1,2410 @@
+=head1 NAME
+
+libui - Cross-platform native GUI bindings (libui-ng) for Strada
+
+=head1 SYNOPSIS
+
+    use lib "/path/to/strada-ui/libui";
+    use libui;
+
+    func main() int {
+        my str $err = libui::init();
+        if (length($err) > 0) {
+            die("libui init failed: " . $err);
+        }
+
+        my int $win = libui::new_window("Hello Strada", 400, 200, 0);
+        libui::window_set_margined($win, 1);
+        libui::window_on_closing($win, func (int $w) int {
+            libui::quit();
+            return 1;
+        });
+
+        my int $vbox = libui::new_vertical_box();
+        libui::box_set_padded($vbox, 1);
+
+        my int $label = libui::new_label("Click the button!");
+        my int $btn = libui::new_button("Click me");
+
+        my hash %state = ("count" => 0);
+        libui::button_on_clicked($btn, func (int $b) void {
+            $state{"count"} = $state{"count"} + 1;
+            libui::label_set_text($label, "Clicked " . $state{"count"} . " times");
+        });
+
+        libui::box_append($vbox, $label, 0);
+        libui::box_append($vbox, $btn, 0);
+        libui::window_set_child($win, $vbox);
+
+        libui::control_show($win);
+        libui::run();
+        libui::uninit();
+        return 0;
+    }
+
+=head1 DESCRIPTION
+
+B<libui> provides Strada bindings to B<libui-ng>, a lightweight pure-C
+cross-platform GUI library that renders native OS widgets:
+
+=over 4
+
+=item * B<macOS> — Native Cocoa / AppKit
+
+=item * B<Linux> — Native GTK 3
+
+=item * B<Windows> — Native Win32
+
+=back
+
+Note on Strada closures: Strada captures scalar variables by value, while
+hashes and arrays are shared. To mutate shared UI state inside callbacks,
+store state in a hash (e.g. C<my hash %state = (...);>) or capture a scalar
+reference (C<my scalar $ref = \$count;>).
+
+=cut
+
+package libui;
+version "1.0.0";
+
+__C__ {
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <time.h>
+#include "ui.h"
+
+/* =========================================================================
+ * Callback registry: retains Strada closures across C callbacks and frees
+ * them when replaced on the same (owner, slot) or when libui::uninit() runs.
+ * ========================================================================= */
+
+typedef struct StradaUICbNode {
+    void *owner;
+    int slot;
+    StradaValue *cb;
+    struct StradaUICbNode *next;
+} StradaUICbNode;
+
+static StradaUICbNode *sui_cb_head = NULL;
+
+static int sui_is_undef(StradaValue *sv) {
+    return (sv == NULL) || (!STRADA_IS_TAGGED_INT(sv) && sv->type == STRADA_UNDEF);
+}
+
+static StradaUICbNode *sui_cb_register(void *owner, int slot, StradaValue *cb) {
+    StradaUICbNode **pp = &sui_cb_head;
+    while (*pp) {
+        StradaUICbNode *cur = *pp;
+        if (owner != NULL && cur->owner == owner && cur->slot == slot) {
+            if (cur->cb) strada_decref(cur->cb);
+            if (sui_is_undef(cb)) {
+                *pp = cur->next;
+                free(cur);
+                return NULL;
+            }
+            strada_incref(cb);
+            cur->cb = cb;
+            return cur;
+        }
+        pp = &cur->next;
+    }
+    if (sui_is_undef(cb)) return NULL;
+    StradaUICbNode *node = (StradaUICbNode *)calloc(1, sizeof(StradaUICbNode));
+    if (!node) return NULL;
+    node->owner = owner;
+    node->slot = slot;
+    strada_incref(cb);
+    node->cb = cb;
+    node->next = sui_cb_head;
+    sui_cb_head = node;
+    return node;
+}
+
+static void sui_cb_remove_node(StradaUICbNode *target) {
+    if (!target) return;
+    StradaUICbNode **pp = &sui_cb_head;
+    while (*pp) {
+        if (*pp == target) {
+            *pp = target->next;
+            if (target->cb) strada_decref(target->cb);
+            free(target);
+            return;
+        }
+        pp = &((*pp)->next);
+    }
+}
+
+/* Area handler wrapper (kept in a list for cleanup at uninit) */
+typedef struct StradaUIAreaWrap {
+    uiAreaHandler handler;
+    StradaValue *cb_draw;
+    StradaValue *cb_mouse;
+    StradaValue *cb_crossed;
+    StradaValue *cb_drag_broken;
+    StradaValue *cb_key;
+    struct StradaUIAreaWrap *next;
+} StradaUIAreaWrap;
+
+static StradaUIAreaWrap *sui_area_head = NULL;
+
+static void sui_cb_clear_all(void) {
+    StradaUICbNode *cur = sui_cb_head;
+    sui_cb_head = NULL;
+    while (cur) {
+        StradaUICbNode *next = cur->next;
+        if (cur->cb) strada_decref(cur->cb);
+        free(cur);
+        cur = next;
+    }
+    StradaUIAreaWrap *ac = sui_area_head;
+    sui_area_head = NULL;
+    while (ac) {
+        StradaUIAreaWrap *next = ac->next;
+        if (ac->cb_draw) strada_decref(ac->cb_draw);
+        if (ac->cb_mouse) strada_decref(ac->cb_mouse);
+        if (ac->cb_crossed) strada_decref(ac->cb_crossed);
+        if (ac->cb_drag_broken) strada_decref(ac->cb_drag_broken);
+        if (ac->cb_key) strada_decref(ac->cb_key);
+        free(ac);
+        ac = next;
+    }
+}
+
+/* =========================================================================
+ * C trampolines for libui callbacks
+ * ========================================================================= */
+
+static void sui_tramp_void_sender(void *sender, void *data) {
+    StradaUICbNode *node = (StradaUICbNode *)data;
+    if (!node || !node->cb) return;
+    StradaValue *arg = strada_new_int((int64_t)(intptr_t)sender);
+    StradaValue *ret = strada_closure_call1_pin(node->cb, arg);
+    if (ret) strada_decref(ret);
+}
+
+static int sui_tramp_int_sender(void *sender, void *data) {
+    StradaUICbNode *node = (StradaUICbNode *)data;
+    if (!node || !node->cb) return 0;
+    StradaValue *arg = strada_new_int((int64_t)(intptr_t)sender);
+    StradaValue *ret = strada_closure_call1_pin(node->cb, arg);
+    int r = ret ? (int)strada_to_int(ret) : 0;
+    if (ret) strada_decref(ret);
+    return r;
+}
+
+static int sui_tramp_should_quit(void *data) {
+    StradaUICbNode *node = (StradaUICbNode *)data;
+    if (!node || !node->cb) return 1;
+    StradaValue *ret = strada_closure_call0_pin(node->cb);
+    int r = ret ? (int)strada_to_int(ret) : 1;
+    if (ret) strada_decref(ret);
+    return r;
+}
+
+static void sui_tramp_queue_main(void *data) {
+    StradaUICbNode *node = (StradaUICbNode *)data;
+    if (!node) return;
+    StradaValue *cb = node->cb;
+    if (cb) {
+        strada_incref(cb);
+        sui_cb_remove_node(node);
+        StradaValue *ret = strada_closure_call0_pin(cb);
+        if (ret) strada_decref(ret);
+        strada_decref(cb);
+    } else {
+        sui_cb_remove_node(node);
+    }
+}
+
+static int sui_tramp_timer(void *data) {
+    StradaUICbNode *node = (StradaUICbNode *)data;
+    if (!node || !node->cb) return 0;
+    StradaValue *ret = strada_closure_call0_pin(node->cb);
+    int keep = ret ? (int)strada_to_int(ret) : 0;
+    if (ret) strada_decref(ret);
+    if (!keep) {
+        sui_cb_remove_node(node);
+    }
+    return keep;
+}
+
+static void sui_tramp_menu_item(uiMenuItem *item, uiWindow *win, void *data) {
+    StradaUICbNode *node = (StradaUICbNode *)data;
+    if (!node || !node->cb) return;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)item);
+    StradaValue *a1 = strada_new_int((int64_t)(intptr_t)win);
+    StradaValue *ret = strada_closure_call2_pin(node->cb, a0, a1);
+    if (ret) strada_decref(ret);
+}
+
+/* Typed wrappers matching exact libui function pointer signatures */
+static void sui_win_pos_cb(uiWindow *w, void *d) { sui_tramp_void_sender(w, d); }
+static void sui_win_size_cb(uiWindow *w, void *d) { sui_tramp_void_sender(w, d); }
+static int  sui_win_close_cb(uiWindow *w, void *d) { return sui_tramp_int_sender(w, d); }
+static void sui_win_focus_cb(uiWindow *w, void *d) { sui_tramp_void_sender(w, d); }
+static void sui_btn_click_cb(uiButton *b, void *d) { sui_tramp_void_sender(b, d); }
+static void sui_chk_toggle_cb(uiCheckbox *c, void *d) { sui_tramp_void_sender(c, d); }
+static void sui_entry_chg_cb(uiEntry *e, void *d) { sui_tramp_void_sender(e, d); }
+static void sui_mlentry_chg_cb(uiMultilineEntry *e, void *d) { sui_tramp_void_sender(e, d); }
+static void sui_tab_sel_cb(uiTab *t, void *d) { sui_tramp_void_sender(t, d); }
+static void sui_spin_chg_cb(uiSpinbox *s, void *d) { sui_tramp_void_sender(s, d); }
+static void sui_slider_chg_cb(uiSlider *s, void *d) { sui_tramp_void_sender(s, d); }
+static void sui_slider_rel_cb(uiSlider *s, void *d) { sui_tramp_void_sender(s, d); }
+static void sui_combo_sel_cb(uiCombobox *c, void *d) { sui_tramp_void_sender(c, d); }
+static void sui_ecombo_chg_cb(uiEditableCombobox *c, void *d) { sui_tramp_void_sender(c, d); }
+static void sui_radio_sel_cb(uiRadioButtons *r, void *d) { sui_tramp_void_sender(r, d); }
+static void sui_dtp_chg_cb(uiDateTimePicker *dt, void *d) { sui_tramp_void_sender(dt, d); }
+static void sui_color_chg_cb(uiColorButton *b, void *d) { sui_tramp_void_sender(b, d); }
+static void sui_font_chg_cb(uiFontButton *b, void *d) { sui_tramp_void_sender(b, d); }
+
+/* Area handler trampolines */
+static void sui_area_draw(uiAreaHandler *ah, uiArea *a, uiAreaDrawParams *p) {
+    StradaUIAreaWrap *w = (StradaUIAreaWrap *)ah;
+    if (!w || !w->cb_draw) return;
+    StradaValue *hv = strada_new_hash();
+    strada_hash_set_take(hv->value.hv, "context",     strada_new_int((int64_t)(intptr_t)p->Context));
+    strada_hash_set_take(hv->value.hv, "area_width",  strada_new_num(p->AreaWidth));
+    strada_hash_set_take(hv->value.hv, "area_height", strada_new_num(p->AreaHeight));
+    strada_hash_set_take(hv->value.hv, "clip_x",      strada_new_num(p->ClipX));
+    strada_hash_set_take(hv->value.hv, "clip_y",      strada_new_num(p->ClipY));
+    strada_hash_set_take(hv->value.hv, "clip_width",  strada_new_num(p->ClipWidth));
+    strada_hash_set_take(hv->value.hv, "clip_height", strada_new_num(p->ClipHeight));
+    StradaValue *href = strada_ref_create_take(hv);
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)a);
+    StradaValue *ret = strada_closure_call2_pin(w->cb_draw, a0, href);
+    if (ret) strada_decref(ret);
+    strada_decref(href);
+}
+
+static void sui_area_mouse(uiAreaHandler *ah, uiArea *a, uiAreaMouseEvent *e) {
+    StradaUIAreaWrap *w = (StradaUIAreaWrap *)ah;
+    if (!w || !w->cb_mouse) return;
+    StradaValue *hv = strada_new_hash();
+    strada_hash_set_take(hv->value.hv, "x",           strada_new_num(e->X));
+    strada_hash_set_take(hv->value.hv, "y",           strada_new_num(e->Y));
+    strada_hash_set_take(hv->value.hv, "area_width",  strada_new_num(e->AreaWidth));
+    strada_hash_set_take(hv->value.hv, "area_height", strada_new_num(e->AreaHeight));
+    strada_hash_set_take(hv->value.hv, "down",        strada_new_int(e->Down));
+    strada_hash_set_take(hv->value.hv, "up",          strada_new_int(e->Up));
+    strada_hash_set_take(hv->value.hv, "count",       strada_new_int(e->Count));
+    strada_hash_set_take(hv->value.hv, "modifiers",   strada_new_int((int64_t)e->Modifiers));
+    strada_hash_set_take(hv->value.hv, "held",        strada_new_int((int64_t)e->Held1To64));
+    StradaValue *href = strada_ref_create_take(hv);
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)a);
+    StradaValue *ret = strada_closure_call2_pin(w->cb_mouse, a0, href);
+    if (ret) strada_decref(ret);
+    strada_decref(href);
+}
+
+static void sui_area_crossed(uiAreaHandler *ah, uiArea *a, int left) {
+    StradaUIAreaWrap *w = (StradaUIAreaWrap *)ah;
+    if (!w || !w->cb_crossed) return;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)a);
+    StradaValue *a1 = strada_new_int(left);
+    StradaValue *ret = strada_closure_call2_pin(w->cb_crossed, a0, a1);
+    if (ret) strada_decref(ret);
+}
+
+static void sui_area_drag_broken(uiAreaHandler *ah, uiArea *a) {
+    StradaUIAreaWrap *w = (StradaUIAreaWrap *)ah;
+    if (!w || !w->cb_drag_broken) return;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)a);
+    StradaValue *ret = strada_closure_call1_pin(w->cb_drag_broken, a0);
+    if (ret) strada_decref(ret);
+}
+
+static int sui_area_key(uiAreaHandler *ah, uiArea *a, uiAreaKeyEvent *e) {
+    StradaUIAreaWrap *w = (StradaUIAreaWrap *)ah;
+    if (!w || !w->cb_key) return 0;
+    StradaValue *hv = strada_new_hash();
+    char kbuf[2];
+    kbuf[0] = e->Key;
+    kbuf[1] = '\0';
+    strada_hash_set_take(hv->value.hv, "key",       strada_new_str(e->Key ? kbuf : ""));
+    strada_hash_set_take(hv->value.hv, "key_code",  strada_new_int((unsigned char)e->Key));
+    strada_hash_set_take(hv->value.hv, "ext_key",   strada_new_int((int64_t)e->ExtKey));
+    strada_hash_set_take(hv->value.hv, "modifier",  strada_new_int((int64_t)e->Modifier));
+    strada_hash_set_take(hv->value.hv, "modifiers", strada_new_int((int64_t)e->Modifiers));
+    strada_hash_set_take(hv->value.hv, "up",        strada_new_int(e->Up));
+    StradaValue *href = strada_ref_create_take(hv);
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)a);
+    StradaValue *ret = strada_closure_call2_pin(w->cb_key, a0, href);
+    int handled = ret ? (int)strada_to_int(ret) : 0;
+    if (ret) strada_decref(ret);
+    strada_decref(href);
+    return handled;
+}
+
+static StradaValue *sui_hash_get_opt(StradaHash *hv, const char *key) {
+    if (!hv) return NULL;
+    StradaValue *v = strada_hash_get(hv, key);
+    if (sui_is_undef(v)) return NULL;
+    return v;
+}
+
+static int sui_should_quit_owner = 0;
+}
+
+# ============================================================================
+# Constants
+# ============================================================================
+
+# Grid alignment (uiAlign)
+func ALIGN_FILL() int   { return 0; }
+func ALIGN_START() int  { return 1; }
+func ALIGN_CENTER() int { return 2; }
+func ALIGN_END() int    { return 3; }
+
+# Grid relative placement (uiAt)
+func AT_LEADING() int  { return 0; }
+func AT_TOP() int      { return 1; }
+func AT_TRAILING() int { return 2; }
+func AT_BOTTOM() int   { return 3; }
+
+# Draw fill mode (uiDrawFillMode)
+func DRAW_FILL_WINDING() int   { return 0; }
+func DRAW_FILL_ALTERNATE() int { return 1; }
+
+# Draw line cap (uiDrawLineCap)
+func DRAW_CAP_FLAT() int   { return 0; }
+func DRAW_CAP_ROUND() int  { return 1; }
+func DRAW_CAP_SQUARE() int { return 2; }
+
+# Draw line join (uiDrawLineJoin)
+func DRAW_JOIN_MITER() int { return 0; }
+func DRAW_JOIN_ROUND() int { return 1; }
+func DRAW_JOIN_BEVEL() int { return 2; }
+
+# Draw text alignment (uiDrawTextAlign)
+func TEXT_ALIGN_LEFT() int   { return 0; }
+func TEXT_ALIGN_CENTER() int { return 1; }
+func TEXT_ALIGN_RIGHT() int  { return 2; }
+
+# Keyboard modifiers (uiModifiers)
+func MOD_CTRL() int  { return 1; }
+func MOD_ALT() int   { return 2; }
+func MOD_SHIFT() int { return 4; }
+func MOD_SUPER() int { return 8; }
+
+# ============================================================================
+# Lifecycle & Event Loop
+# ============================================================================
+
+func init() str {
+    my str $err_str = "";
+    __C__ {
+        uiInitOptions opts;
+        memset(&opts, 0, sizeof(opts));
+        const char *err = uiInit(&opts);
+        if (err != NULL) {
+            strada_decref(err_str);
+            err_str = strada_new_str(err);
+            uiFreeInitError(err);
+        }
+    }
+    return $err_str;
+}
+
+func init_or_die() void {
+    my str $err = libui::init();
+    if (length($err) > 0) {
+        die("libui::init failed: " . $err);
+    }
+}
+
+func uninit() void {
+    __C__ {
+        sui_cb_clear_all();
+        uiUninit();
+    }
+}
+
+func run() void {
+    __C__ { uiMain(); }
+}
+
+func main_loop() void {
+    __C__ { uiMain(); }
+}
+
+func main_steps() void {
+    __C__ { uiMainSteps(); }
+}
+
+func main_step(int $wait) int {
+    my int $ret = 0;
+    __C__ {
+        ret = strada_new_int(uiMainStep((int)strada_to_int(wait)));
+    }
+    return $ret;
+}
+
+func quit() void {
+    __C__ { uiQuit(); }
+}
+
+func queue_main(scalar $cb) void {
+    __C__ {
+        StradaUICbNode *node = sui_cb_register(NULL, 0, cb);
+        if (node) {
+            uiQueueMain(sui_tramp_queue_main, node);
+        }
+    }
+}
+
+func timer(int $milliseconds, scalar $cb) void {
+    __C__ {
+        StradaUICbNode *node = sui_cb_register(NULL, 0, cb);
+        if (node) {
+            uiTimer((int)strada_to_int(milliseconds), sui_tramp_timer, node);
+        }
+    }
+}
+
+func on_should_quit(scalar $cb) void {
+    __C__ {
+        StradaUICbNode *node = sui_cb_register(&sui_should_quit_owner, 0, cb);
+        if (node) {
+            uiOnShouldQuit(sui_tramp_should_quit, node);
+        } else {
+            uiOnShouldQuit(NULL, NULL);
+        }
+    }
+}
+
+# ============================================================================
+# Base Control (uiControl)
+# ============================================================================
+
+func control_destroy(int $c) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) uiControlDestroy(ctrl);
+    }
+}
+
+func control_handle(int $c) int {
+    my int $ret = 0;
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) ret = strada_new_int((int64_t)uiControlHandle(ctrl));
+    }
+    return $ret;
+}
+
+func control_parent(int $c) int {
+    my int $ret = 0;
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) ret = strada_new_int((int64_t)(intptr_t)uiControlParent(ctrl));
+    }
+    return $ret;
+}
+
+func control_set_parent(int $c, int $parent) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        uiControl *p = (uiControl *)(intptr_t)strada_to_int(parent);
+        if (ctrl) uiControlSetParent(ctrl, p);
+    }
+}
+
+func control_toplevel(int $c) int {
+    my int $ret = 0;
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) ret = strada_new_int(uiControlToplevel(ctrl));
+    }
+    return $ret;
+}
+
+func control_visible(int $c) int {
+    my int $ret = 0;
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) ret = strada_new_int(uiControlVisible(ctrl));
+    }
+    return $ret;
+}
+
+func control_show(int $c) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) uiControlShow(ctrl);
+    }
+}
+
+func control_hide(int $c) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) uiControlHide(ctrl);
+    }
+}
+
+func control_enabled(int $c) int {
+    my int $ret = 0;
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) ret = strada_new_int(uiControlEnabled(ctrl));
+    }
+    return $ret;
+}
+
+func control_enable(int $c) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) uiControlEnable(ctrl);
+    }
+}
+
+func control_disable(int $c) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) uiControlDisable(ctrl);
+    }
+}
+
+func control_enabled_to_user(int $c) int {
+    my int $ret = 0;
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) ret = strada_new_int(uiControlEnabledToUser(ctrl));
+    }
+    return $ret;
+}
+
+# ============================================================================
+# Window (uiWindow)
+# ============================================================================
+
+func new_window(str $title, int $width, int $height, int $has_menubar) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(title);
+        uiWindow *w = uiNewWindow(t, (int)strada_to_int(width),
+                                  (int)strada_to_int(height),
+                                  (int)strada_to_int(has_menubar));
+        free(t);
+        ret = strada_new_int((int64_t)(intptr_t)w);
+    }
+    return $ret;
+}
+
+func window_title(int $w) str {
+    my str $res = "";
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            char *t = uiWindowTitle(win);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+                uiFreeText(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func window_set_title(int $w, str $title) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            char *t = strada_to_str(title);
+            uiWindowSetTitle(win, t);
+            free(t);
+        }
+    }
+}
+
+func window_position(int $w) scalar {
+    my scalar $res = undef;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            int x = 0, y = 0;
+            uiWindowPosition(win, &x, &y);
+            StradaValue *hv = strada_new_hash();
+            strada_hash_set_take(hv->value.hv, "x", strada_new_int(x));
+            strada_hash_set_take(hv->value.hv, "y", strada_new_int(y));
+            strada_decref(res);
+            res = strada_ref_create_take(hv);
+        }
+    }
+    return $res;
+}
+
+func window_set_position(int $w, int $x, int $y) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) uiWindowSetPosition(win, (int)strada_to_int(x), (int)strada_to_int(y));
+    }
+}
+
+func window_on_position_changed(int $w, scalar $cb) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            StradaUICbNode *node = sui_cb_register(win, 1, cb);
+            uiWindowOnPositionChanged(win, node ? sui_win_pos_cb : NULL, node);
+        }
+    }
+}
+
+func window_content_size(int $w) scalar {
+    my scalar $res = undef;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            int width = 0, height = 0;
+            uiWindowContentSize(win, &width, &height);
+            StradaValue *hv = strada_new_hash();
+            strada_hash_set_take(hv->value.hv, "width", strada_new_int(width));
+            strada_hash_set_take(hv->value.hv, "height", strada_new_int(height));
+            strada_decref(res);
+            res = strada_ref_create_take(hv);
+        }
+    }
+    return $res;
+}
+
+func window_set_content_size(int $w, int $width, int $height) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) uiWindowSetContentSize(win, (int)strada_to_int(width), (int)strada_to_int(height));
+    }
+}
+
+func window_fullscreen(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) ret = strada_new_int(uiWindowFullscreen(win));
+    }
+    return $ret;
+}
+
+func window_set_fullscreen(int $w, int $fs) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) uiWindowSetFullscreen(win, (int)strada_to_int(fs));
+    }
+}
+
+func window_on_content_size_changed(int $w, scalar $cb) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            StradaUICbNode *node = sui_cb_register(win, 2, cb);
+            uiWindowOnContentSizeChanged(win, node ? sui_win_size_cb : NULL, node);
+        }
+    }
+}
+
+func window_on_closing(int $w, scalar $cb) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            StradaUICbNode *node = sui_cb_register(win, 3, cb);
+            uiWindowOnClosing(win, node ? sui_win_close_cb : NULL, node);
+        }
+    }
+}
+
+func window_on_focus_changed(int $w, scalar $cb) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            StradaUICbNode *node = sui_cb_register(win, 4, cb);
+            uiWindowOnFocusChanged(win, node ? sui_win_focus_cb : NULL, node);
+        }
+    }
+}
+
+func window_focused(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) ret = strada_new_int(uiWindowFocused(win));
+    }
+    return $ret;
+}
+
+func window_borderless(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) ret = strada_new_int(uiWindowBorderless(win));
+    }
+    return $ret;
+}
+
+func window_set_borderless(int $w, int $borderless) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) uiWindowSetBorderless(win, (int)strada_to_int(borderless));
+    }
+}
+
+func window_set_child(int $w, int $child) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(child);
+        if (win) uiWindowSetChild(win, c);
+    }
+}
+
+func window_margined(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) ret = strada_new_int(uiWindowMargined(win));
+    }
+    return $ret;
+}
+
+func window_set_margined(int $w, int $margined) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) uiWindowSetMargined(win, (int)strada_to_int(margined));
+    }
+}
+
+func window_resizeable(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) ret = strada_new_int(uiWindowResizeable(win));
+    }
+    return $ret;
+}
+
+func window_set_resizeable(int $w, int $resizeable) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) uiWindowSetResizeable(win, (int)strada_to_int(resizeable));
+    }
+}
+
+# ============================================================================
+# Containers: Box, Group, Tab, Form, Grid
+# ============================================================================
+
+func new_horizontal_box() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewHorizontalBox()); }
+    return $ret;
+}
+
+func new_vertical_box() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewVerticalBox()); }
+    return $ret;
+}
+
+func box_append(int $b, int $child, int $stretchy) void {
+    __C__ {
+        uiBox *box = (uiBox *)(intptr_t)strada_to_int(b);
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(child);
+        if (box && c) uiBoxAppend(box, c, (int)strada_to_int(stretchy));
+    }
+}
+
+func box_num_children(int $b) int {
+    my int $ret = 0;
+    __C__ {
+        uiBox *box = (uiBox *)(intptr_t)strada_to_int(b);
+        if (box) ret = strada_new_int(uiBoxNumChildren(box));
+    }
+    return $ret;
+}
+
+func box_delete(int $b, int $index) void {
+    __C__ {
+        uiBox *box = (uiBox *)(intptr_t)strada_to_int(b);
+        if (box) uiBoxDelete(box, (int)strada_to_int(index));
+    }
+}
+
+func box_padded(int $b) int {
+    my int $ret = 0;
+    __C__ {
+        uiBox *box = (uiBox *)(intptr_t)strada_to_int(b);
+        if (box) ret = strada_new_int(uiBoxPadded(box));
+    }
+    return $ret;
+}
+
+func box_set_padded(int $b, int $padded) void {
+    __C__ {
+        uiBox *box = (uiBox *)(intptr_t)strada_to_int(b);
+        if (box) uiBoxSetPadded(box, (int)strada_to_int(padded));
+    }
+}
+
+func new_group(str $title) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(title);
+        uiGroup *g = uiNewGroup(t);
+        free(t);
+        ret = strada_new_int((int64_t)(intptr_t)g);
+    }
+    return $ret;
+}
+
+func group_title(int $g) str {
+    my str $res = "";
+    __C__ {
+        uiGroup *grp = (uiGroup *)(intptr_t)strada_to_int(g);
+        if (grp) {
+            char *t = uiGroupTitle(grp);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+                uiFreeText(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func group_set_title(int $g, str $title) void {
+    __C__ {
+        uiGroup *grp = (uiGroup *)(intptr_t)strada_to_int(g);
+        if (grp) {
+            char *t = strada_to_str(title);
+            uiGroupSetTitle(grp, t);
+            free(t);
+        }
+    }
+}
+
+func group_set_child(int $g, int $child) void {
+    __C__ {
+        uiGroup *grp = (uiGroup *)(intptr_t)strada_to_int(g);
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(child);
+        if (grp) uiGroupSetChild(grp, c);
+    }
+}
+
+func group_margined(int $g) int {
+    my int $ret = 0;
+    __C__ {
+        uiGroup *grp = (uiGroup *)(intptr_t)strada_to_int(g);
+        if (grp) ret = strada_new_int(uiGroupMargined(grp));
+    }
+    return $ret;
+}
+
+func group_set_margined(int $g, int $margined) void {
+    __C__ {
+        uiGroup *grp = (uiGroup *)(intptr_t)strada_to_int(g);
+        if (grp) uiGroupSetMargined(grp, (int)strada_to_int(margined));
+    }
+}
+
+func new_tab() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewTab()); }
+    return $ret;
+}
+
+func tab_append(int $t, str $name, int $child) void {
+    __C__ {
+        uiTab *tab = (uiTab *)(intptr_t)strada_to_int(t);
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(child);
+        if (tab && c) {
+            char *n = strada_to_str(name);
+            uiTabAppend(tab, n, c);
+            free(n);
+        }
+    }
+}
+
+func tab_insert_at(int $t, str $name, int $index, int $child) void {
+    __C__ {
+        uiTab *tab = (uiTab *)(intptr_t)strada_to_int(t);
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(child);
+        if (tab && c) {
+            char *n = strada_to_str(name);
+            uiTabInsertAt(tab, n, (int)strada_to_int(index), c);
+            free(n);
+        }
+    }
+}
+
+func tab_delete(int $t, int $index) void {
+    __C__ {
+        uiTab *tab = (uiTab *)(intptr_t)strada_to_int(t);
+        if (tab) uiTabDelete(tab, (int)strada_to_int(index));
+    }
+}
+
+func tab_num_pages(int $t) int {
+    my int $ret = 0;
+    __C__ {
+        uiTab *tab = (uiTab *)(intptr_t)strada_to_int(t);
+        if (tab) ret = strada_new_int(uiTabNumPages(tab));
+    }
+    return $ret;
+}
+
+func tab_selected(int $t) int {
+    my int $ret = 0;
+    __C__ {
+        uiTab *tab = (uiTab *)(intptr_t)strada_to_int(t);
+        if (tab) ret = strada_new_int(uiTabSelected(tab));
+    }
+    return $ret;
+}
+
+func tab_set_selected(int $t, int $index) void {
+    __C__ {
+        uiTab *tab = (uiTab *)(intptr_t)strada_to_int(t);
+        if (tab) uiTabSetSelected(tab, (int)strada_to_int(index));
+    }
+}
+
+func tab_on_selected(int $t, scalar $cb) void {
+    __C__ {
+        uiTab *tab = (uiTab *)(intptr_t)strada_to_int(t);
+        if (tab) {
+            StradaUICbNode *node = sui_cb_register(tab, 1, cb);
+            uiTabOnSelected(tab, node ? sui_tab_sel_cb : NULL, node);
+        }
+    }
+}
+
+func tab_margined(int $t, int $index) int {
+    my int $ret = 0;
+    __C__ {
+        uiTab *tab = (uiTab *)(intptr_t)strada_to_int(t);
+        if (tab) ret = strada_new_int(uiTabMargined(tab, (int)strada_to_int(index)));
+    }
+    return $ret;
+}
+
+func tab_set_margined(int $t, int $index, int $margined) void {
+    __C__ {
+        uiTab *tab = (uiTab *)(intptr_t)strada_to_int(t);
+        if (tab) uiTabSetMargined(tab, (int)strada_to_int(index), (int)strada_to_int(margined));
+    }
+}
+
+func new_form() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewForm()); }
+    return $ret;
+}
+
+func form_append(int $f, str $label, int $child, int $stretchy) void {
+    __C__ {
+        uiForm *form = (uiForm *)(intptr_t)strada_to_int(f);
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(child);
+        if (form && c) {
+            char *l = strada_to_str(label);
+            uiFormAppend(form, l, c, (int)strada_to_int(stretchy));
+            free(l);
+        }
+    }
+}
+
+func form_num_children(int $f) int {
+    my int $ret = 0;
+    __C__ {
+        uiForm *form = (uiForm *)(intptr_t)strada_to_int(f);
+        if (form) ret = strada_new_int(uiFormNumChildren(form));
+    }
+    return $ret;
+}
+
+func form_delete(int $f, int $index) void {
+    __C__ {
+        uiForm *form = (uiForm *)(intptr_t)strada_to_int(f);
+        if (form) uiFormDelete(form, (int)strada_to_int(index));
+    }
+}
+
+func form_padded(int $f) int {
+    my int $ret = 0;
+    __C__ {
+        uiForm *form = (uiForm *)(intptr_t)strada_to_int(f);
+        if (form) ret = strada_new_int(uiFormPadded(form));
+    }
+    return $ret;
+}
+
+func form_set_padded(int $f, int $padded) void {
+    __C__ {
+        uiForm *form = (uiForm *)(intptr_t)strada_to_int(f);
+        if (form) uiFormSetPadded(form, (int)strada_to_int(padded));
+    }
+}
+
+func new_grid() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewGrid()); }
+    return $ret;
+}
+
+func grid_append(int $g, int $c, int $left, int $top, int $xspan, int $yspan,
+                 int $hexpand, int $halign, int $vexpand, int $valign) void {
+    __C__ {
+        uiGrid *grid = (uiGrid *)(intptr_t)strada_to_int(g);
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (grid && ctrl) {
+            uiGridAppend(grid, ctrl,
+                         (int)strada_to_int(left), (int)strada_to_int(top),
+                         (int)strada_to_int(xspan), (int)strada_to_int(yspan),
+                         (int)strada_to_int(hexpand), (uiAlign)strada_to_int(halign),
+                         (int)strada_to_int(vexpand), (uiAlign)strada_to_int(valign));
+        }
+    }
+}
+
+func grid_insert_at(int $g, int $c, int $existing, int $at, int $xspan, int $yspan,
+                    int $hexpand, int $halign, int $vexpand, int $valign) void {
+    __C__ {
+        uiGrid *grid = (uiGrid *)(intptr_t)strada_to_int(g);
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        uiControl *ex = (uiControl *)(intptr_t)strada_to_int(existing);
+        if (grid && ctrl && ex) {
+            uiGridInsertAt(grid, ctrl, ex, (uiAt)strada_to_int(at),
+                           (int)strada_to_int(xspan), (int)strada_to_int(yspan),
+                           (int)strada_to_int(hexpand), (uiAlign)strada_to_int(halign),
+                           (int)strada_to_int(vexpand), (uiAlign)strada_to_int(valign));
+        }
+    }
+}
+
+func grid_padded(int $g) int {
+    my int $ret = 0;
+    __C__ {
+        uiGrid *grid = (uiGrid *)(intptr_t)strada_to_int(g);
+        if (grid) ret = strada_new_int(uiGridPadded(grid));
+    }
+    return $ret;
+}
+
+func grid_set_padded(int $g, int $padded) void {
+    __C__ {
+        uiGrid *grid = (uiGrid *)(intptr_t)strada_to_int(g);
+        if (grid) uiGridSetPadded(grid, (int)strada_to_int(padded));
+    }
+}
+
+# ============================================================================
+# Basic Controls: Button, Label, Checkbox, Entry, MultilineEntry
+# ============================================================================
+
+func new_button(str $text) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(text);
+        uiButton *b = uiNewButton(t);
+        free(t);
+        ret = strada_new_int((int64_t)(intptr_t)b);
+    }
+    return $ret;
+}
+
+func button_text(int $b) str {
+    my str $res = "";
+    __C__ {
+        uiButton *btn = (uiButton *)(intptr_t)strada_to_int(b);
+        if (btn) {
+            char *t = uiButtonText(btn);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+                uiFreeText(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func button_set_text(int $b, str $text) void {
+    __C__ {
+        uiButton *btn = (uiButton *)(intptr_t)strada_to_int(b);
+        if (btn) {
+            char *t = strada_to_str(text);
+            uiButtonSetText(btn, t);
+            free(t);
+        }
+    }
+}
+
+func button_on_clicked(int $b, scalar $cb) void {
+    __C__ {
+        uiButton *btn = (uiButton *)(intptr_t)strada_to_int(b);
+        if (btn) {
+            StradaUICbNode *node = sui_cb_register(btn, 1, cb);
+            uiButtonOnClicked(btn, node ? sui_btn_click_cb : NULL, node);
+        }
+    }
+}
+
+func new_label(str $text) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(text);
+        uiLabel *l = uiNewLabel(t);
+        free(t);
+        ret = strada_new_int((int64_t)(intptr_t)l);
+    }
+    return $ret;
+}
+
+func label_text(int $l) str {
+    my str $res = "";
+    __C__ {
+        uiLabel *lbl = (uiLabel *)(intptr_t)strada_to_int(l);
+        if (lbl) {
+            char *t = uiLabelText(lbl);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+                uiFreeText(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func label_set_text(int $l, str $text) void {
+    __C__ {
+        uiLabel *lbl = (uiLabel *)(intptr_t)strada_to_int(l);
+        if (lbl) {
+            char *t = strada_to_str(text);
+            uiLabelSetText(lbl, t);
+            free(t);
+        }
+    }
+}
+
+func new_checkbox(str $text) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(text);
+        uiCheckbox *c = uiNewCheckbox(t);
+        free(t);
+        ret = strada_new_int((int64_t)(intptr_t)c);
+    }
+    return $ret;
+}
+
+func checkbox_text(int $c) str {
+    my str $res = "";
+    __C__ {
+        uiCheckbox *chk = (uiCheckbox *)(intptr_t)strada_to_int(c);
+        if (chk) {
+            char *t = uiCheckboxText(chk);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+                uiFreeText(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func checkbox_set_text(int $c, str $text) void {
+    __C__ {
+        uiCheckbox *chk = (uiCheckbox *)(intptr_t)strada_to_int(c);
+        if (chk) {
+            char *t = strada_to_str(text);
+            uiCheckboxSetText(chk, t);
+            free(t);
+        }
+    }
+}
+
+func checkbox_checked(int $c) int {
+    my int $ret = 0;
+    __C__ {
+        uiCheckbox *chk = (uiCheckbox *)(intptr_t)strada_to_int(c);
+        if (chk) ret = strada_new_int(uiCheckboxChecked(chk));
+    }
+    return $ret;
+}
+
+func checkbox_set_checked(int $c, int $checked) void {
+    __C__ {
+        uiCheckbox *chk = (uiCheckbox *)(intptr_t)strada_to_int(c);
+        if (chk) uiCheckboxSetChecked(chk, (int)strada_to_int(checked));
+    }
+}
+
+func checkbox_on_toggled(int $c, scalar $cb) void {
+    __C__ {
+        uiCheckbox *chk = (uiCheckbox *)(intptr_t)strada_to_int(c);
+        if (chk) {
+            StradaUICbNode *node = sui_cb_register(chk, 1, cb);
+            uiCheckboxOnToggled(chk, node ? sui_chk_toggle_cb : NULL, node);
+        }
+    }
+}
+
+func new_entry() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewEntry()); }
+    return $ret;
+}
+
+func new_password_entry() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewPasswordEntry()); }
+    return $ret;
+}
+
+func new_search_entry() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewSearchEntry()); }
+    return $ret;
+}
+
+func entry_text(int $e) str {
+    my str $res = "";
+    __C__ {
+        uiEntry *ent = (uiEntry *)(intptr_t)strada_to_int(e);
+        if (ent) {
+            char *t = uiEntryText(ent);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+                uiFreeText(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func entry_set_text(int $e, str $text) void {
+    __C__ {
+        uiEntry *ent = (uiEntry *)(intptr_t)strada_to_int(e);
+        if (ent) {
+            char *t = strada_to_str(text);
+            uiEntrySetText(ent, t);
+            free(t);
+        }
+    }
+}
+
+func entry_read_only(int $e) int {
+    my int $ret = 0;
+    __C__ {
+        uiEntry *ent = (uiEntry *)(intptr_t)strada_to_int(e);
+        if (ent) ret = strada_new_int(uiEntryReadOnly(ent));
+    }
+    return $ret;
+}
+
+func entry_set_read_only(int $e, int $ro) void {
+    __C__ {
+        uiEntry *ent = (uiEntry *)(intptr_t)strada_to_int(e);
+        if (ent) uiEntrySetReadOnly(ent, (int)strada_to_int(ro));
+    }
+}
+
+func entry_on_changed(int $e, scalar $cb) void {
+    __C__ {
+        uiEntry *ent = (uiEntry *)(intptr_t)strada_to_int(e);
+        if (ent) {
+            StradaUICbNode *node = sui_cb_register(ent, 1, cb);
+            uiEntryOnChanged(ent, node ? sui_entry_chg_cb : NULL, node);
+        }
+    }
+}
+
+func new_multiline_entry() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewMultilineEntry()); }
+    return $ret;
+}
+
+func new_non_wrapping_multiline_entry() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewNonWrappingMultilineEntry()); }
+    return $ret;
+}
+
+func multiline_entry_text(int $e) str {
+    my str $res = "";
+    __C__ {
+        uiMultilineEntry *ent = (uiMultilineEntry *)(intptr_t)strada_to_int(e);
+        if (ent) {
+            char *t = uiMultilineEntryText(ent);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+                uiFreeText(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func multiline_entry_set_text(int $e, str $text) void {
+    __C__ {
+        uiMultilineEntry *ent = (uiMultilineEntry *)(intptr_t)strada_to_int(e);
+        if (ent) {
+            char *t = strada_to_str(text);
+            uiMultilineEntrySetText(ent, t);
+            free(t);
+        }
+    }
+}
+
+func multiline_entry_append(int $e, str $text) void {
+    __C__ {
+        uiMultilineEntry *ent = (uiMultilineEntry *)(intptr_t)strada_to_int(e);
+        if (ent) {
+            char *t = strada_to_str(text);
+            uiMultilineEntryAppend(ent, t);
+            free(t);
+        }
+    }
+}
+
+func multiline_entry_read_only(int $e) int {
+    my int $ret = 0;
+    __C__ {
+        uiMultilineEntry *ent = (uiMultilineEntry *)(intptr_t)strada_to_int(e);
+        if (ent) ret = strada_new_int(uiMultilineEntryReadOnly(ent));
+    }
+    return $ret;
+}
+
+func multiline_entry_set_read_only(int $e, int $ro) void {
+    __C__ {
+        uiMultilineEntry *ent = (uiMultilineEntry *)(intptr_t)strada_to_int(e);
+        if (ent) uiMultilineEntrySetReadOnly(ent, (int)strada_to_int(ro));
+    }
+}
+
+func multiline_entry_on_changed(int $e, scalar $cb) void {
+    __C__ {
+        uiMultilineEntry *ent = (uiMultilineEntry *)(intptr_t)strada_to_int(e);
+        if (ent) {
+            StradaUICbNode *node = sui_cb_register(ent, 1, cb);
+            uiMultilineEntryOnChanged(ent, node ? sui_mlentry_chg_cb : NULL, node);
+        }
+    }
+}
+
+# ============================================================================
+# Numeric, Selection & Static Controls
+# ============================================================================
+
+func new_spinbox(int $min, int $max) int {
+    my int $ret = 0;
+    __C__ {
+        ret = strada_new_int((int64_t)(intptr_t)uiNewSpinbox((int)strada_to_int(min), (int)strada_to_int(max)));
+    }
+    return $ret;
+}
+
+func spinbox_value(int $s) int {
+    my int $ret = 0;
+    __C__ {
+        uiSpinbox *sp = (uiSpinbox *)(intptr_t)strada_to_int(s);
+        if (sp) ret = strada_new_int(uiSpinboxValue(sp));
+    }
+    return $ret;
+}
+
+func spinbox_set_value(int $s, int $val) void {
+    __C__ {
+        uiSpinbox *sp = (uiSpinbox *)(intptr_t)strada_to_int(s);
+        if (sp) uiSpinboxSetValue(sp, (int)strada_to_int(val));
+    }
+}
+
+func spinbox_on_changed(int $s, scalar $cb) void {
+    __C__ {
+        uiSpinbox *sp = (uiSpinbox *)(intptr_t)strada_to_int(s);
+        if (sp) {
+            StradaUICbNode *node = sui_cb_register(sp, 1, cb);
+            uiSpinboxOnChanged(sp, node ? sui_spin_chg_cb : NULL, node);
+        }
+    }
+}
+
+func new_slider(int $min, int $max) int {
+    my int $ret = 0;
+    __C__ {
+        ret = strada_new_int((int64_t)(intptr_t)uiNewSlider((int)strada_to_int(min), (int)strada_to_int(max)));
+    }
+    return $ret;
+}
+
+func slider_value(int $s) int {
+    my int $ret = 0;
+    __C__ {
+        uiSlider *sl = (uiSlider *)(intptr_t)strada_to_int(s);
+        if (sl) ret = strada_new_int(uiSliderValue(sl));
+    }
+    return $ret;
+}
+
+func slider_set_value(int $s, int $val) void {
+    __C__ {
+        uiSlider *sl = (uiSlider *)(intptr_t)strada_to_int(s);
+        if (sl) uiSliderSetValue(sl, (int)strada_to_int(val));
+    }
+}
+
+func slider_has_tooltip(int $s) int {
+    my int $ret = 0;
+    __C__ {
+        uiSlider *sl = (uiSlider *)(intptr_t)strada_to_int(s);
+        if (sl) ret = strada_new_int(uiSliderHasToolTip(sl));
+    }
+    return $ret;
+}
+
+func slider_set_has_tooltip(int $s, int $has) void {
+    __C__ {
+        uiSlider *sl = (uiSlider *)(intptr_t)strada_to_int(s);
+        if (sl) uiSliderSetHasToolTip(sl, (int)strada_to_int(has));
+    }
+}
+
+func slider_set_range(int $s, int $min, int $max) void {
+    __C__ {
+        uiSlider *sl = (uiSlider *)(intptr_t)strada_to_int(s);
+        if (sl) uiSliderSetRange(sl, (int)strada_to_int(min), (int)strada_to_int(max));
+    }
+}
+
+func slider_on_changed(int $s, scalar $cb) void {
+    __C__ {
+        uiSlider *sl = (uiSlider *)(intptr_t)strada_to_int(s);
+        if (sl) {
+            StradaUICbNode *node = sui_cb_register(sl, 1, cb);
+            uiSliderOnChanged(sl, node ? sui_slider_chg_cb : NULL, node);
+        }
+    }
+}
+
+func slider_on_released(int $s, scalar $cb) void {
+    __C__ {
+        uiSlider *sl = (uiSlider *)(intptr_t)strada_to_int(s);
+        if (sl) {
+            StradaUICbNode *node = sui_cb_register(sl, 2, cb);
+            uiSliderOnReleased(sl, node ? sui_slider_rel_cb : NULL, node);
+        }
+    }
+}
+
+func new_progress_bar() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewProgressBar()); }
+    return $ret;
+}
+
+func progress_bar_value(int $p) int {
+    my int $ret = 0;
+    __C__ {
+        uiProgressBar *pb = (uiProgressBar *)(intptr_t)strada_to_int(p);
+        if (pb) ret = strada_new_int(uiProgressBarValue(pb));
+    }
+    return $ret;
+}
+
+func progress_bar_set_value(int $p, int $n) void {
+    __C__ {
+        uiProgressBar *pb = (uiProgressBar *)(intptr_t)strada_to_int(p);
+        if (pb) uiProgressBarSetValue(pb, (int)strada_to_int(n));
+    }
+}
+
+func new_horizontal_separator() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewHorizontalSeparator()); }
+    return $ret;
+}
+
+func new_vertical_separator() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewVerticalSeparator()); }
+    return $ret;
+}
+
+func new_combobox() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewCombobox()); }
+    return $ret;
+}
+
+func combobox_append(int $c, str $text) void {
+    __C__ {
+        uiCombobox *cb = (uiCombobox *)(intptr_t)strada_to_int(c);
+        if (cb) {
+            char *t = strada_to_str(text);
+            uiComboboxAppend(cb, t);
+            free(t);
+        }
+    }
+}
+
+func combobox_insert_at(int $c, int $index, str $text) void {
+    __C__ {
+        uiCombobox *cb = (uiCombobox *)(intptr_t)strada_to_int(c);
+        if (cb) {
+            char *t = strada_to_str(text);
+            uiComboboxInsertAt(cb, (int)strada_to_int(index), t);
+            free(t);
+        }
+    }
+}
+
+func combobox_delete(int $c, int $index) void {
+    __C__ {
+        uiCombobox *cb = (uiCombobox *)(intptr_t)strada_to_int(c);
+        if (cb) uiComboboxDelete(cb, (int)strada_to_int(index));
+    }
+}
+
+func combobox_clear(int $c) void {
+    __C__ {
+        uiCombobox *cb = (uiCombobox *)(intptr_t)strada_to_int(c);
+        if (cb) uiComboboxClear(cb);
+    }
+}
+
+func combobox_num_items(int $c) int {
+    my int $ret = 0;
+    __C__ {
+        uiCombobox *cb = (uiCombobox *)(intptr_t)strada_to_int(c);
+        if (cb) ret = strada_new_int(uiComboboxNumItems(cb));
+    }
+    return $ret;
+}
+
+func combobox_selected(int $c) int {
+    my int $ret = -1;
+    __C__ {
+        uiCombobox *cb = (uiCombobox *)(intptr_t)strada_to_int(c);
+        if (cb) ret = strada_new_int(uiComboboxSelected(cb));
+    }
+    return $ret;
+}
+
+func combobox_set_selected(int $c, int $index) void {
+    __C__ {
+        uiCombobox *cb = (uiCombobox *)(intptr_t)strada_to_int(c);
+        if (cb) uiComboboxSetSelected(cb, (int)strada_to_int(index));
+    }
+}
+
+func combobox_on_selected(int $c, scalar $cb) void {
+    __C__ {
+        uiCombobox *box = (uiCombobox *)(intptr_t)strada_to_int(c);
+        if (box) {
+            StradaUICbNode *node = sui_cb_register(box, 1, cb);
+            uiComboboxOnSelected(box, node ? sui_combo_sel_cb : NULL, node);
+        }
+    }
+}
+
+func new_editable_combobox() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewEditableCombobox()); }
+    return $ret;
+}
+
+func editable_combobox_append(int $c, str $text) void {
+    __C__ {
+        uiEditableCombobox *cb = (uiEditableCombobox *)(intptr_t)strada_to_int(c);
+        if (cb) {
+            char *t = strada_to_str(text);
+            uiEditableComboboxAppend(cb, t);
+            free(t);
+        }
+    }
+}
+
+func editable_combobox_text(int $c) str {
+    my str $res = "";
+    __C__ {
+        uiEditableCombobox *cb = (uiEditableCombobox *)(intptr_t)strada_to_int(c);
+        if (cb) {
+            char *t = uiEditableComboboxText(cb);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+                uiFreeText(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func editable_combobox_set_text(int $c, str $text) void {
+    __C__ {
+        uiEditableCombobox *cb = (uiEditableCombobox *)(intptr_t)strada_to_int(c);
+        if (cb) {
+            char *t = strada_to_str(text);
+            uiEditableComboboxSetText(cb, t);
+            free(t);
+        }
+    }
+}
+
+func editable_combobox_on_changed(int $c, scalar $cb) void {
+    __C__ {
+        uiEditableCombobox *box = (uiEditableCombobox *)(intptr_t)strada_to_int(c);
+        if (box) {
+            StradaUICbNode *node = sui_cb_register(box, 1, cb);
+            uiEditableComboboxOnChanged(box, node ? sui_ecombo_chg_cb : NULL, node);
+        }
+    }
+}
+
+func new_radio_buttons() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewRadioButtons()); }
+    return $ret;
+}
+
+func radio_buttons_append(int $r, str $text) void {
+    __C__ {
+        uiRadioButtons *rb = (uiRadioButtons *)(intptr_t)strada_to_int(r);
+        if (rb) {
+            char *t = strada_to_str(text);
+            uiRadioButtonsAppend(rb, t);
+            free(t);
+        }
+    }
+}
+
+func radio_buttons_selected(int $r) int {
+    my int $ret = -1;
+    __C__ {
+        uiRadioButtons *rb = (uiRadioButtons *)(intptr_t)strada_to_int(r);
+        if (rb) ret = strada_new_int(uiRadioButtonsSelected(rb));
+    }
+    return $ret;
+}
+
+func radio_buttons_set_selected(int $r, int $index) void {
+    __C__ {
+        uiRadioButtons *rb = (uiRadioButtons *)(intptr_t)strada_to_int(r);
+        if (rb) uiRadioButtonsSetSelected(rb, (int)strada_to_int(index));
+    }
+}
+
+func radio_buttons_on_selected(int $r, scalar $cb) void {
+    __C__ {
+        uiRadioButtons *rb = (uiRadioButtons *)(intptr_t)strada_to_int(r);
+        if (rb) {
+            StradaUICbNode *node = sui_cb_register(rb, 1, cb);
+            uiRadioButtonsOnSelected(rb, node ? sui_radio_sel_cb : NULL, node);
+        }
+    }
+}
+
+# ============================================================================
+# Date/Time, Color & Font Pickers
+# ============================================================================
+
+func new_date_time_picker() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewDateTimePicker()); }
+    return $ret;
+}
+
+func new_date_picker() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewDatePicker()); }
+    return $ret;
+}
+
+func new_time_picker() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewTimePicker()); }
+    return $ret;
+}
+
+func date_time_picker_time(int $d) scalar {
+    my scalar $res = undef;
+    __C__ {
+        uiDateTimePicker *dt = (uiDateTimePicker *)(intptr_t)strada_to_int(d);
+        if (dt) {
+            struct tm t;
+            memset(&t, 0, sizeof(t));
+            uiDateTimePickerTime(dt, &t);
+            StradaValue *hv = strada_new_hash();
+            strada_hash_set_take(hv->value.hv, "year", strada_new_int(t.tm_year + 1900));
+            strada_hash_set_take(hv->value.hv, "mon",  strada_new_int(t.tm_mon + 1));
+            strada_hash_set_take(hv->value.hv, "mday", strada_new_int(t.tm_mday));
+            strada_hash_set_take(hv->value.hv, "hour", strada_new_int(t.tm_hour));
+            strada_hash_set_take(hv->value.hv, "min",  strada_new_int(t.tm_min));
+            strada_hash_set_take(hv->value.hv, "sec",  strada_new_int(t.tm_sec));
+            strada_decref(res);
+            res = strada_ref_create_take(hv);
+        }
+    }
+    return $res;
+}
+
+func date_time_picker_set_time(int $d, scalar $tm_href) void {
+    __C__ {
+        uiDateTimePicker *dt = (uiDateTimePicker *)(intptr_t)strada_to_int(d);
+        StradaHash *hv = strada_deref_hash(tm_href);
+        if (dt && hv) {
+            struct tm t;
+            memset(&t, 0, sizeof(t));
+            t.tm_isdst = -1;
+            StradaValue *v;
+            if ((v = sui_hash_get_opt(hv, "year"))) t.tm_year = (int)strada_to_int(v) - 1900;
+            if ((v = sui_hash_get_opt(hv, "mon")))  t.tm_mon  = (int)strada_to_int(v) - 1;
+            if ((v = sui_hash_get_opt(hv, "mday"))) t.tm_mday = (int)strada_to_int(v);
+            if ((v = sui_hash_get_opt(hv, "hour"))) t.tm_hour = (int)strada_to_int(v);
+            if ((v = sui_hash_get_opt(hv, "min")))  t.tm_min  = (int)strada_to_int(v);
+            if ((v = sui_hash_get_opt(hv, "sec")))  t.tm_sec  = (int)strada_to_int(v);
+            uiDateTimePickerSetTime(dt, &t);
+        }
+    }
+}
+
+func date_time_picker_on_changed(int $d, scalar $cb) void {
+    __C__ {
+        uiDateTimePicker *dt = (uiDateTimePicker *)(intptr_t)strada_to_int(d);
+        if (dt) {
+            StradaUICbNode *node = sui_cb_register(dt, 1, cb);
+            uiDateTimePickerOnChanged(dt, node ? sui_dtp_chg_cb : NULL, node);
+        }
+    }
+}
+
+func new_color_button() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewColorButton()); }
+    return $ret;
+}
+
+func color_button_color(int $b) scalar {
+    my scalar $res = undef;
+    __C__ {
+        uiColorButton *btn = (uiColorButton *)(intptr_t)strada_to_int(b);
+        if (btn) {
+            double r = 0, g = 0, bl = 0, a = 1;
+            uiColorButtonColor(btn, &r, &g, &bl, &a);
+            StradaValue *hv = strada_new_hash();
+            strada_hash_set_take(hv->value.hv, "r", strada_new_num(r));
+            strada_hash_set_take(hv->value.hv, "g", strada_new_num(g));
+            strada_hash_set_take(hv->value.hv, "b", strada_new_num(bl));
+            strada_hash_set_take(hv->value.hv, "a", strada_new_num(a));
+            strada_decref(res);
+            res = strada_ref_create_take(hv);
+        }
+    }
+    return $res;
+}
+
+func color_button_set_color(int $b, num $r, num $g, num $bl, num $a) void {
+    __C__ {
+        uiColorButton *btn = (uiColorButton *)(intptr_t)strada_to_int(b);
+        if (btn) {
+            uiColorButtonSetColor(btn, strada_to_num(r), strada_to_num(g),
+                                  strada_to_num(bl), strada_to_num(a));
+        }
+    }
+}
+
+func color_button_on_changed(int $b, scalar $cb) void {
+    __C__ {
+        uiColorButton *btn = (uiColorButton *)(intptr_t)strada_to_int(b);
+        if (btn) {
+            StradaUICbNode *node = sui_cb_register(btn, 1, cb);
+            uiColorButtonOnChanged(btn, node ? sui_color_chg_cb : NULL, node);
+        }
+    }
+}
+
+func new_font_button() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)uiNewFontButton()); }
+    return $ret;
+}
+
+func font_button_font(int $b) scalar {
+    my scalar $res = undef;
+    __C__ {
+        uiFontButton *btn = (uiFontButton *)(intptr_t)strada_to_int(b);
+        if (btn) {
+            uiFontDescriptor desc;
+            memset(&desc, 0, sizeof(desc));
+            uiFontButtonFont(btn, &desc);
+            StradaValue *hv = strada_new_hash();
+            strada_hash_set_take(hv->value.hv, "family",  strada_new_str(desc.Family ? desc.Family : ""));
+            strada_hash_set_take(hv->value.hv, "size",    strada_new_num(desc.Size));
+            strada_hash_set_take(hv->value.hv, "weight",  strada_new_int((int64_t)desc.Weight));
+            strada_hash_set_take(hv->value.hv, "italic",  strada_new_int((int64_t)desc.Italic));
+            strada_hash_set_take(hv->value.hv, "stretch", strada_new_int((int64_t)desc.Stretch));
+            uiFreeFontButtonFont(&desc);
+            strada_decref(res);
+            res = strada_ref_create_take(hv);
+        }
+    }
+    return $res;
+}
+
+func font_button_on_changed(int $b, scalar $cb) void {
+    __C__ {
+        uiFontButton *btn = (uiFontButton *)(intptr_t)strada_to_int(b);
+        if (btn) {
+            StradaUICbNode *node = sui_cb_register(btn, 1, cb);
+            uiFontButtonOnChanged(btn, node ? sui_font_chg_cb : NULL, node);
+        }
+    }
+}
+
+# ============================================================================
+# Menus (uiMenu & uiMenuItem)
+# ============================================================================
+
+func new_menu(str $name) int {
+    my int $ret = 0;
+    __C__ {
+        char *n = strada_to_str(name);
+        uiMenu *m = uiNewMenu(n);
+        free(n);
+        ret = strada_new_int((int64_t)(intptr_t)m);
+    }
+    return $ret;
+}
+
+func menu_append_item(int $m, str $name) int {
+    my int $ret = 0;
+    __C__ {
+        uiMenu *menu = (uiMenu *)(intptr_t)strada_to_int(m);
+        if (menu) {
+            char *n = strada_to_str(name);
+            uiMenuItem *mi = uiMenuAppendItem(menu, n);
+            free(n);
+            ret = strada_new_int((int64_t)(intptr_t)mi);
+        }
+    }
+    return $ret;
+}
+
+func menu_append_check_item(int $m, str $name) int {
+    my int $ret = 0;
+    __C__ {
+        uiMenu *menu = (uiMenu *)(intptr_t)strada_to_int(m);
+        if (menu) {
+            char *n = strada_to_str(name);
+            uiMenuItem *mi = uiMenuAppendCheckItem(menu, n);
+            free(n);
+            ret = strada_new_int((int64_t)(intptr_t)mi);
+        }
+    }
+    return $ret;
+}
+
+func menu_append_quit_item(int $m) int {
+    my int $ret = 0;
+    __C__ {
+        uiMenu *menu = (uiMenu *)(intptr_t)strada_to_int(m);
+        if (menu) ret = strada_new_int((int64_t)(intptr_t)uiMenuAppendQuitItem(menu));
+    }
+    return $ret;
+}
+
+func menu_append_preferences_item(int $m) int {
+    my int $ret = 0;
+    __C__ {
+        uiMenu *menu = (uiMenu *)(intptr_t)strada_to_int(m);
+        if (menu) ret = strada_new_int((int64_t)(intptr_t)uiMenuAppendPreferencesItem(menu));
+    }
+    return $ret;
+}
+
+func menu_append_about_item(int $m) int {
+    my int $ret = 0;
+    __C__ {
+        uiMenu *menu = (uiMenu *)(intptr_t)strada_to_int(m);
+        if (menu) ret = strada_new_int((int64_t)(intptr_t)uiMenuAppendAboutItem(menu));
+    }
+    return $ret;
+}
+
+func menu_append_separator(int $m) void {
+    __C__ {
+        uiMenu *menu = (uiMenu *)(intptr_t)strada_to_int(m);
+        if (menu) uiMenuAppendSeparator(menu);
+    }
+}
+
+func menu_item_enable(int $mi) void {
+    __C__ {
+        uiMenuItem *item = (uiMenuItem *)(intptr_t)strada_to_int(mi);
+        if (item) uiMenuItemEnable(item);
+    }
+}
+
+func menu_item_disable(int $mi) void {
+    __C__ {
+        uiMenuItem *item = (uiMenuItem *)(intptr_t)strada_to_int(mi);
+        if (item) uiMenuItemDisable(item);
+    }
+}
+
+func menu_item_checked(int $mi) int {
+    my int $ret = 0;
+    __C__ {
+        uiMenuItem *item = (uiMenuItem *)(intptr_t)strada_to_int(mi);
+        if (item) ret = strada_new_int(uiMenuItemChecked(item));
+    }
+    return $ret;
+}
+
+func menu_item_set_checked(int $mi, int $checked) void {
+    __C__ {
+        uiMenuItem *item = (uiMenuItem *)(intptr_t)strada_to_int(mi);
+        if (item) uiMenuItemSetChecked(item, (int)strada_to_int(checked));
+    }
+}
+
+func menu_item_on_clicked(int $mi, scalar $cb) void {
+    __C__ {
+        uiMenuItem *item = (uiMenuItem *)(intptr_t)strada_to_int(mi);
+        if (item) {
+            StradaUICbNode *node = sui_cb_register(item, 1, cb);
+            uiMenuItemOnClicked(item, node ? sui_tramp_menu_item : NULL, node);
+        }
+    }
+}
+
+# ============================================================================
+# Dialogs
+# ============================================================================
+
+func open_file(int $parent) scalar {
+    my scalar $res = undef;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(parent);
+        if (win) {
+            char *path = uiOpenFile(win);
+            if (path) {
+                strada_decref(res);
+                res = strada_new_str(path);
+                uiFreeText(path);
+            }
+        }
+    }
+    return $res;
+}
+
+func open_folder(int $parent) scalar {
+    my scalar $res = undef;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(parent);
+        if (win) {
+            char *path = uiOpenFolder(win);
+            if (path) {
+                strada_decref(res);
+                res = strada_new_str(path);
+                uiFreeText(path);
+            }
+        }
+    }
+    return $res;
+}
+
+func save_file(int $parent) scalar {
+    my scalar $res = undef;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(parent);
+        if (win) {
+            char *path = uiSaveFile(win);
+            if (path) {
+                strada_decref(res);
+                res = strada_new_str(path);
+                uiFreeText(path);
+            }
+        }
+    }
+    return $res;
+}
+
+func msg_box(int $parent, str $title, str $description) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(parent);
+        if (win) {
+            char *t = strada_to_str(title);
+            char *d = strada_to_str(description);
+            uiMsgBox(win, t, d);
+            free(t);
+            free(d);
+        }
+    }
+}
+
+func msg_box_error(int $parent, str $title, str $description) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(parent);
+        if (win) {
+            char *t = strada_to_str(title);
+            char *d = strada_to_str(description);
+            uiMsgBoxError(win, t, d);
+            free(t);
+            free(d);
+        }
+    }
+}
+
+# ============================================================================
+# 2D Drawing Area (uiArea & uiDraw*)
+# ============================================================================
+
+func new_area(scalar $handlers) int {
+    my int $ret = 0;
+    __C__ {
+        StradaUIAreaWrap *w = (StradaUIAreaWrap *)calloc(1, sizeof(StradaUIAreaWrap));
+        if (w) {
+            w->handler.Draw         = sui_area_draw;
+            w->handler.MouseEvent   = sui_area_mouse;
+            w->handler.MouseCrossed = sui_area_crossed;
+            w->handler.DragBroken   = sui_area_drag_broken;
+            w->handler.KeyEvent     = sui_area_key;
+            StradaHash *hv = strada_deref_hash(handlers);
+            if (hv) {
+                StradaValue *v;
+                if ((v = sui_hash_get_opt(hv, "draw")))          { strada_incref(v); w->cb_draw = v; }
+                if ((v = sui_hash_get_opt(hv, "mouse_event")))   { strada_incref(v); w->cb_mouse = v; }
+                if ((v = sui_hash_get_opt(hv, "mouse_crossed"))) { strada_incref(v); w->cb_crossed = v; }
+                if ((v = sui_hash_get_opt(hv, "drag_broken")))   { strada_incref(v); w->cb_drag_broken = v; }
+                if ((v = sui_hash_get_opt(hv, "key_event")))     { strada_incref(v); w->cb_key = v; }
+            }
+            w->next = sui_area_head;
+            sui_area_head = w;
+            uiArea *a = uiNewArea(&w->handler);
+            ret = strada_new_int((int64_t)(intptr_t)a);
+        }
+    }
+    return $ret;
+}
+
+func new_scrolling_area(scalar $handlers, int $width, int $height) int {
+    my int $ret = 0;
+    __C__ {
+        StradaUIAreaWrap *w = (StradaUIAreaWrap *)calloc(1, sizeof(StradaUIAreaWrap));
+        if (w) {
+            w->handler.Draw         = sui_area_draw;
+            w->handler.MouseEvent   = sui_area_mouse;
+            w->handler.MouseCrossed = sui_area_crossed;
+            w->handler.DragBroken   = sui_area_drag_broken;
+            w->handler.KeyEvent     = sui_area_key;
+            StradaHash *hv = strada_deref_hash(handlers);
+            if (hv) {
+                StradaValue *v;
+                if ((v = sui_hash_get_opt(hv, "draw")))          { strada_incref(v); w->cb_draw = v; }
+                if ((v = sui_hash_get_opt(hv, "mouse_event")))   { strada_incref(v); w->cb_mouse = v; }
+                if ((v = sui_hash_get_opt(hv, "mouse_crossed"))) { strada_incref(v); w->cb_crossed = v; }
+                if ((v = sui_hash_get_opt(hv, "drag_broken")))   { strada_incref(v); w->cb_drag_broken = v; }
+                if ((v = sui_hash_get_opt(hv, "key_event")))     { strada_incref(v); w->cb_key = v; }
+            }
+            w->next = sui_area_head;
+            sui_area_head = w;
+            uiArea *a = uiNewScrollingArea(&w->handler, (int)strada_to_int(width), (int)strada_to_int(height));
+            ret = strada_new_int((int64_t)(intptr_t)a);
+        }
+    }
+    return $ret;
+}
+
+func area_set_size(int $a, int $width, int $height) void {
+    __C__ {
+        uiArea *area = (uiArea *)(intptr_t)strada_to_int(a);
+        if (area) uiAreaSetSize(area, (int)strada_to_int(width), (int)strada_to_int(height));
+    }
+}
+
+func area_queue_redraw_all(int $a) void {
+    __C__ {
+        uiArea *area = (uiArea *)(intptr_t)strada_to_int(a);
+        if (area) uiAreaQueueRedrawAll(area);
+    }
+}
+
+func area_scroll_to(int $a, num $x, num $y, num $w, num $h) void {
+    __C__ {
+        uiArea *area = (uiArea *)(intptr_t)strada_to_int(a);
+        if (area) uiAreaScrollTo(area, strada_to_num(x), strada_to_num(y),
+                                 strada_to_num(w), strada_to_num(h));
+    }
+}
+
+func draw_new_path(int $fill_mode) int {
+    my int $ret = 0;
+    __C__ {
+        uiDrawPath *p = uiDrawNewPath((uiDrawFillMode)strada_to_int(fill_mode));
+        ret = strada_new_int((int64_t)(intptr_t)p);
+    }
+    return $ret;
+}
+
+func draw_free_path(int $p) void {
+    __C__ {
+        uiDrawPath *path = (uiDrawPath *)(intptr_t)strada_to_int(p);
+        if (path) uiDrawFreePath(path);
+    }
+}
+
+func draw_path_new_figure(int $p, num $x, num $y) void {
+    __C__ {
+        uiDrawPath *path = (uiDrawPath *)(intptr_t)strada_to_int(p);
+        if (path) uiDrawPathNewFigure(path, strada_to_num(x), strada_to_num(y));
+    }
+}
+
+func draw_path_new_figure_with_arc(int $p, num $xc, num $yc, num $r, num $start, num $sweep, int $negative) void {
+    __C__ {
+        uiDrawPath *path = (uiDrawPath *)(intptr_t)strada_to_int(p);
+        if (path) {
+            uiDrawPathNewFigureWithArc(path, strada_to_num(xc), strada_to_num(yc),
+                                       strada_to_num(r), strada_to_num(start),
+                                       strada_to_num(sweep), (int)strada_to_int(negative));
+        }
+    }
+}
+
+func draw_path_line_to(int $p, num $x, num $y) void {
+    __C__ {
+        uiDrawPath *path = (uiDrawPath *)(intptr_t)strada_to_int(p);
+        if (path) uiDrawPathLineTo(path, strada_to_num(x), strada_to_num(y));
+    }
+}
+
+func draw_path_arc_to(int $p, num $xc, num $yc, num $r, num $start, num $sweep, int $negative) void {
+    __C__ {
+        uiDrawPath *path = (uiDrawPath *)(intptr_t)strada_to_int(p);
+        if (path) {
+            uiDrawPathArcTo(path, strada_to_num(xc), strada_to_num(yc),
+                            strada_to_num(r), strada_to_num(start),
+                            strada_to_num(sweep), (int)strada_to_int(negative));
+        }
+    }
+}
+
+func draw_path_bezier_to(int $p, num $c1x, num $c1y, num $c2x, num $c2y, num $ex, num $ey) void {
+    __C__ {
+        uiDrawPath *path = (uiDrawPath *)(intptr_t)strada_to_int(p);
+        if (path) {
+            uiDrawPathBezierTo(path, strada_to_num(c1x), strada_to_num(c1y),
+                               strada_to_num(c2x), strada_to_num(c2y),
+                               strada_to_num(ex), strada_to_num(ey));
+        }
+    }
+}
+
+func draw_path_close_figure(int $p) void {
+    __C__ {
+        uiDrawPath *path = (uiDrawPath *)(intptr_t)strada_to_int(p);
+        if (path) uiDrawPathCloseFigure(path);
+    }
+}
+
+func draw_path_add_rectangle(int $p, num $x, num $y, num $w, num $h) void {
+    __C__ {
+        uiDrawPath *path = (uiDrawPath *)(intptr_t)strada_to_int(p);
+        if (path) uiDrawPathAddRectangle(path, strada_to_num(x), strada_to_num(y),
+                                         strada_to_num(w), strada_to_num(h));
+    }
+}
+
+func draw_path_end(int $p) void {
+    __C__ {
+        uiDrawPath *path = (uiDrawPath *)(intptr_t)strada_to_int(p);
+        if (path) uiDrawPathEnd(path);
+    }
+}
+
+func draw_fill_solid(int $ctx, int $path, num $r, num $g, num $b, num $a) void {
+    __C__ {
+        uiDrawContext *c = (uiDrawContext *)(intptr_t)strada_to_int(ctx);
+        uiDrawPath *p = (uiDrawPath *)(intptr_t)strada_to_int(path);
+        if (c && p) {
+            uiDrawBrush brush;
+            memset(&brush, 0, sizeof(brush));
+            brush.Type = uiDrawBrushTypeSolid;
+            brush.R = strada_to_num(r);
+            brush.G = strada_to_num(g);
+            brush.B = strada_to_num(b);
+            brush.A = strada_to_num(a);
+            uiDrawFill(c, p, &brush);
+        }
+    }
+}
+
+func draw_stroke_solid(int $ctx, int $path, num $r, num $g, num $b, num $a,
+                       num $thickness, int $cap, int $join) void {
+    __C__ {
+        uiDrawContext *c = (uiDrawContext *)(intptr_t)strada_to_int(ctx);
+        uiDrawPath *p = (uiDrawPath *)(intptr_t)strada_to_int(path);
+        if (c && p) {
+            uiDrawBrush brush;
+            memset(&brush, 0, sizeof(brush));
+            brush.Type = uiDrawBrushTypeSolid;
+            brush.R = strada_to_num(r);
+            brush.G = strada_to_num(g);
+            brush.B = strada_to_num(b);
+            brush.A = strada_to_num(a);
+
+            uiDrawStrokeParams sp;
+            memset(&sp, 0, sizeof(sp));
+            sp.Cap = (uiDrawLineCap)strada_to_int(cap);
+            sp.Join = (uiDrawLineJoin)strada_to_int(join);
+            sp.Thickness = strada_to_num(thickness);
+            sp.MiterLimit = uiDrawDefaultMiterLimit;
+
+            uiDrawStroke(c, p, &brush, &sp);
+        }
+    }
+}
+
+func draw_save(int $ctx) void {
+    __C__ {
+        uiDrawContext *c = (uiDrawContext *)(intptr_t)strada_to_int(ctx);
+        if (c) uiDrawSave(c);
+    }
+}
+
+func draw_restore(int $ctx) void {
+    __C__ {
+        uiDrawContext *c = (uiDrawContext *)(intptr_t)strada_to_int(ctx);
+        if (c) uiDrawRestore(c);
+    }
+}
+
+func draw_clip(int $ctx, int $path) void {
+    __C__ {
+        uiDrawContext *c = (uiDrawContext *)(intptr_t)strada_to_int(ctx);
+        uiDrawPath *p = (uiDrawPath *)(intptr_t)strada_to_int(path);
+        if (c && p) uiDrawClip(c, p);
+    }
+}
+
+func draw_translate(int $ctx, num $x, num $y) void {
+    __C__ {
+        uiDrawContext *c = (uiDrawContext *)(intptr_t)strada_to_int(ctx);
+        if (c) {
+            uiDrawMatrix m;
+            uiDrawMatrixSetIdentity(&m);
+            uiDrawMatrixTranslate(&m, strada_to_num(x), strada_to_num(y));
+            uiDrawTransform(c, &m);
+        }
+    }
+}
+
+func draw_rotate(int $ctx, num $x, num $y, num $radians) void {
+    __C__ {
+        uiDrawContext *c = (uiDrawContext *)(intptr_t)strada_to_int(ctx);
+        if (c) {
+            uiDrawMatrix m;
+            uiDrawMatrixSetIdentity(&m);
+            uiDrawMatrixRotate(&m, strada_to_num(x), strada_to_num(y), strada_to_num(radians));
+            uiDrawTransform(c, &m);
+        }
+    }
+}
+
+func draw_scale(int $ctx, num $xc, num $yc, num $sx, num $sy) void {
+    __C__ {
+        uiDrawContext *c = (uiDrawContext *)(intptr_t)strada_to_int(ctx);
+        if (c) {
+            uiDrawMatrix m;
+            uiDrawMatrixSetIdentity(&m);
+            uiDrawMatrixScale(&m, strada_to_num(xc), strada_to_num(yc),
+                              strada_to_num(sx), strada_to_num(sy));
+            uiDrawTransform(c, &m);
+        }
+    }
+}
+
+func draw_fill_rect(int $ctx, num $x, num $y, num $w, num $h,
+                    num $r, num $g, num $b, num $a) void {
+    my int $path = libui::draw_new_path(0);
+    libui::draw_path_add_rectangle($path, $x, $y, $w, $h);
+    libui::draw_path_end($path);
+    libui::draw_fill_solid($ctx, $path, $r, $g, $b, $a);
+    libui::draw_free_path($path);
+}
+
+func draw_stroke_rect(int $ctx, num $x, num $y, num $w, num $h,
+                      num $r, num $g, num $b, num $a, num $thickness) void {
+    my int $path = libui::draw_new_path(0);
+    libui::draw_path_add_rectangle($path, $x, $y, $w, $h);
+    libui::draw_path_end($path);
+    libui::draw_stroke_solid($ctx, $path, $r, $g, $b, $a, $thickness, 0, 0);
+    libui::draw_free_path($path);
+}
+
+func draw_fill_circle(int $ctx, num $cx, num $cy, num $radius,
+                      num $r, num $g, num $b, num $a) void {
+    my int $path = libui::draw_new_path(0);
+    libui::draw_path_new_figure_with_arc($path, $cx, $cy, $radius, 0.0, 6.283185307179586, 0);
+    libui::draw_path_close_figure($path);
+    libui::draw_path_end($path);
+    libui::draw_fill_solid($ctx, $path, $r, $g, $b, $a);
+    libui::draw_free_path($path);
+}
+
+func draw_text(int $ctx, str $text, num $x, num $y, num $width,
+               str $family, num $size, num $r, num $g, num $b, num $a, int $align) void {
+    __C__ {
+        uiDrawContext *c = (uiDrawContext *)(intptr_t)strada_to_int(ctx);
+        if (c) {
+            char *txt = strada_to_str(text);
+            char *fam = strada_to_str(family);
+            uiAttributedString *as = uiNewAttributedString(txt);
+            size_t len = strlen(txt);
+            if (len > 0) {
+                uiAttributedStringSetAttribute(as,
+                    uiNewColorAttribute(strada_to_num(r), strada_to_num(g),
+                                        strada_to_num(b), strada_to_num(a)),
+                    0, len);
+            }
+
+            uiFontDescriptor font;
+            memset(&font, 0, sizeof(font));
+            uiLoadControlFont(&font);
+            if (fam && fam[0] != '\0') {
+                /* Override family while keeping OS defaults for weight/italic/stretch */
+                uiFontDescriptor custom = font;
+                custom.Family = fam;
+                if (strada_to_num(size) > 0.0) custom.Size = strada_to_num(size);
+                uiDrawTextLayoutParams params;
+                params.String = as;
+                params.DefaultFont = &custom;
+                params.Width = strada_to_num(width);
+                params.Align = (uiDrawTextAlign)strada_to_int(align);
+                uiDrawTextLayout *tl = uiDrawNewTextLayout(&params);
+                uiDrawText(c, tl, strada_to_num(x), strada_to_num(y));
+                uiDrawFreeTextLayout(tl);
+            } else {
+                if (strada_to_num(size) > 0.0) font.Size = strada_to_num(size);
+                uiDrawTextLayoutParams params;
+                params.String = as;
+                params.DefaultFont = &font;
+                params.Width = strada_to_num(width);
+                params.Align = (uiDrawTextAlign)strada_to_int(align);
+                uiDrawTextLayout *tl = uiDrawNewTextLayout(&params);
+                uiDrawText(c, tl, strada_to_num(x), strada_to_num(y));
+                uiDrawFreeTextLayout(tl);
+            }
+            uiFreeFontDescriptor(&font);
+            uiFreeAttributedString(as);
+            free(txt);
+            free(fam);
+        }
+    }
+}

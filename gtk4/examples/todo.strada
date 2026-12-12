@@ -1,0 +1,115 @@
+use lib ".";
+use lib "..";
+use gtk4;
+
+func main() int {
+    my int $app = gtk4::application_new("org.strada.gtk4.todo", gtk4::APP_FLAGS_NON_UNIQUE());
+
+    gtk4::application_on_activate($app, func (int $a) void {
+        gtk4::css_load_global("
+            .todo-row { padding: 6px 10px; }
+            .done-item { opacity: 0.5; text-decoration: line-through; }
+            .footer-label { font-size: 12px; opacity: 0.75; }
+        ");
+
+        my int $win = gtk4::application_window_new($a);
+        gtk4::window_set_title($win, "Strada Tasks (GTK 4)");
+        gtk4::window_set_default_size($win, 440, 520);
+
+        my int $root = gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), 12);
+        gtk4::widget_set_margins($root, 16);
+
+        # Input row
+        my int $input_row = gtk4::box_new(gtk4::ORIENTATION_HORIZONTAL(), 8);
+        my int $entry = gtk4::entry_new();
+        gtk4::entry_set_placeholder_text($entry, "Add a new task...");
+        gtk4::widget_set_hexpand($entry, 1);
+
+        my int $btn_add = gtk4::button_new_with_label("Add");
+        gtk4::widget_add_css_class($btn_add, "suggested-action");
+
+        gtk4::box_append($input_row, $entry);
+        gtk4::box_append($input_row, $btn_add);
+
+        # Scrollable task list
+        my int $listbox = gtk4::list_box_new();
+        gtk4::list_box_set_selection_mode($listbox, gtk4::SELECTION_NONE());
+        gtk4::widget_add_css_class($listbox, "boxed-list");
+
+        my int $scroll = gtk4::scrolled_window_new();
+        gtk4::scrolled_window_set_child($scroll, $listbox);
+        gtk4::widget_set_vexpand($scroll, 1);
+
+        my int $footer = gtk4::label_new("0 tasks");
+        gtk4::label_set_xalign($footer, 0.0);
+        gtk4::widget_add_css_class($footer, "footer-label");
+
+        my hash %state = ("count" => 0);
+
+        my scalar $update_footer = func () void {
+            my int $n = $state{"count"};
+            gtk4::label_set_text($footer, "" . $n . ($n == 1 ? " task" : " tasks"));
+        };
+
+        my scalar $add_task = func (str $text) void {
+            my str $clean = trim($text);
+            if (length($clean) == 0) { return; }
+
+            my int $row_box = gtk4::box_new(gtk4::ORIENTATION_HORIZONTAL(), 8);
+            gtk4::widget_add_css_class($row_box, "todo-row");
+
+            my int $chk = gtk4::check_button_new_with_label($clean);
+            gtk4::widget_set_hexpand($chk, 1);
+
+            my int $btn_del = gtk4::button_new_with_label("Delete");
+            gtk4::widget_add_css_class($btn_del, "flat");
+
+            gtk4::check_button_on_toggled($chk, func (int $c) void {
+                if (gtk4::check_button_get_active($c)) {
+                    gtk4::widget_add_css_class($c, "done-item");
+                } else {
+                    gtk4::widget_remove_css_class($c, "done-item");
+                }
+            });
+
+            gtk4::box_append($row_box, $chk);
+            gtk4::box_append($row_box, $btn_del);
+            gtk4::list_box_append($listbox, $row_box);
+
+            gtk4::button_on_clicked($btn_del, func (int $b) void {
+                gtk4::list_box_remove($listbox, $row_box);
+                $state{"count"} = $state{"count"} - 1;
+                $update_footer->();
+            });
+
+            $state{"count"} = $state{"count"} + 1;
+            $update_footer->();
+        };
+
+        my scalar $on_submit = func (int $src) void {
+            my str $t = gtk4::entry_get_text($entry);
+            $add_task->($t);
+            gtk4::entry_set_text($entry, "");
+            gtk4::widget_grab_focus($entry);
+        };
+
+        gtk4::button_on_clicked($btn_add, $on_submit);
+        gtk4::entry_on_activate($entry, $on_submit);
+
+        # Seed a few sample tasks
+        $add_task->("Build Strada libui-ng bindings");
+        $add_task->("Build Strada GTK 4 bindings");
+        $add_task->("Ship cross-platform desktop app");
+
+        gtk4::box_append($root, $input_row);
+        gtk4::box_append($root, $scroll);
+        gtk4::box_append($root, $footer);
+
+        gtk4::window_set_child($win, $root);
+        gtk4::window_present($win);
+    });
+
+    my int $status = gtk4::application_run($app);
+    gtk4::object_unref($app);
+    return $status;
+}

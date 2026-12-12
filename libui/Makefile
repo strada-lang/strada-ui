@@ -1,0 +1,86 @@
+# Cross-platform Makefile for Strada libui-ng bindings
+# Supports macOS (Cocoa), Linux (GTK 3 backend), and Windows (MSYS2/MinGW64)
+
+STRADA ?= strada
+MESON  ?= meson
+NINJA  ?= ninja
+
+LIBUI_DIR   ?= vendor/libui-ng
+LIBUI_BUILD ?= $(LIBUI_DIR)/build
+LIBUI_A     ?= $(LIBUI_BUILD)/meson-out/libui.a
+
+# Platform detection
+UNAME_S := $(shell uname -s 2>/dev/null || echo Windows)
+
+ifeq ($(UNAME_S),Darwin)
+    LIBUI_CFLAGS  = -I$(LIBUI_DIR)
+    LIBUI_LDFLAGS = $(LIBUI_A) -Wl,-framework,Foundation -Wl,-framework,AppKit -lobjc
+    EXE_EXT       =
+else ifneq (,$(findstring MINGW,$(UNAME_S))$(findstring MSYS,$(UNAME_S))$(findstring CYGWIN,$(UNAME_S)))
+    LIBUI_CFLAGS  = -I$(LIBUI_DIR)
+    LIBUI_LDFLAGS = $(LIBUI_A) -luser32 -lkernel32 -lgdi32 -lcomctl32 -luxtheme \
+                    -lmsimg32 -lcomdlg32 -ld2d1 -ldwrite -lole32 -loleaut32 \
+                    -loleacc -luuid -lwindowscodecs -lm
+    EXE_EXT       = .exe
+else
+    # Linux / BSD (libui-ng uses GTK 3 on Unix)
+    GTK3_LIBS    := $(shell pkg-config --libs gtk+-3.0 2>/dev/null)
+    LIBUI_CFLAGS  = -I$(LIBUI_DIR)
+    LIBUI_LDFLAGS = $(LIBUI_A) $(GTK3_LIBS) -lm -ldl
+    EXE_EXT       =
+endif
+
+EXAMPLES = examples/hello$(EXE_EXT) examples/gallery$(EXE_EXT) examples/drawing$(EXE_EXT)
+TESTS    = t/test_libui$(EXE_EXT)
+
+.PHONY: all deps lib examples tests test clean distclean flags
+
+all: lib examples
+
+deps: $(LIBUI_A)
+
+$(LIBUI_DIR)/ui.h:
+	mkdir -p $(dir $(LIBUI_DIR))
+	git clone --depth 1 https://github.com/libui-ng/libui-ng.git $(LIBUI_DIR)
+
+$(LIBUI_A): $(LIBUI_DIR)/ui.h
+	cd $(LIBUI_DIR) && \
+		(test -d build || $(MESON) setup build --buildtype=release --default-library=static -Dexamples=false -Dtests=false) && \
+		$(NINJA) -C build
+
+# Build sibling libui.o so programs using `use libui;` link cleanly without re-compiling libui.strada
+lib: libui.o
+
+libui.o: libui.strada $(LIBUI_A)
+	$(STRADA) -M $(LIBUI_CFLAGS) libui.strada
+
+examples: $(EXAMPLES)
+
+examples/hello$(EXE_EXT): examples/hello.strada libui.o $(LIBUI_A)
+	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
+
+examples/gallery$(EXE_EXT): examples/gallery.strada libui.o $(LIBUI_A)
+	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
+
+examples/drawing$(EXE_EXT): examples/drawing.strada libui.o $(LIBUI_A)
+	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
+
+tests: $(TESTS)
+
+t/test_libui$(EXE_EXT): t/test_libui.strada libui.o $(LIBUI_A)
+	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
+
+test: t/test_libui$(EXE_EXT)
+	./t/test_libui$(EXE_EXT)
+
+# Print flags for compiling external Strada programs against this binding
+flags:
+	@echo "CFLAGS:  $(LIBUI_CFLAGS)"
+	@echo "LDFLAGS: $(LIBUI_LDFLAGS)"
+
+clean:
+	rm -f libui.o libui.so libui.c $(EXAMPLES) $(TESTS)
+	rm -f examples/*.c t/*.c
+
+distclean: clean
+	rm -rf $(LIBUI_BUILD)

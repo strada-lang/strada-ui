@@ -1,0 +1,76 @@
+use lib ".";
+use lib "..";
+use WebView;
+
+our int $passed = 0;
+our int $failed = 0;
+
+func ok(int $cond, str $msg) void {
+    if ($cond) {
+        $passed = $passed + 1;
+        say("ok " . ($passed + $failed) . " - " . $msg);
+    } else {
+        $failed = $failed + 1;
+        say("not ok " . ($passed + $failed) . " - " . $msg);
+    }
+}
+
+func main() int {
+    # Version metadata
+    my scalar $ver = WebView::version();
+    ok(defined($ver) && length($ver->{"version_number"}) > 0, "WebView::version returns version info (" . WebView::version_string() . ")");
+
+    # JSON quoting helper
+    ok(WebView::json_quote("a\"b\nc") eq "\"a\\\"b\\nc\"", "json_quote escapes quotes and newlines");
+
+    # Create webview
+    my int $w = WebView::create(0);
+    ok($w != 0, "WebView::create returns non-zero handle");
+    ok(WebView::get_window($w) != 0, "WebView::get_window returns native window handle");
+    ok(WebView::get_native_handle($w, WebView::HANDLE_UI_WINDOW()) != 0, "get_native_handle(UI_WINDOW) returns non-zero");
+
+    # Title, size, init_js, html
+    ok(WebView::set_title($w, "WebView Test") == WebView::ERROR_OK(), "set_title succeeded");
+    ok(WebView::set_size($w, 400, 300, WebView::HINT_NONE()) == WebView::ERROR_OK(), "set_size succeeded");
+    ok(WebView::init_js($w, "window.__strada_test = 1;") == WebView::ERROR_OK(), "init_js succeeded");
+    ok(WebView::set_html($w, "<h1>Test</h1>") == WebView::ERROR_OK(), "set_html succeeded");
+
+    # JS bindings: bind, duplicate detection, unbind, bind_sync
+    my int $rc1 = WebView::bind($w, "asyncFn", func (str $id, str $req) void {
+        WebView::return_result($w, $id, 0, "42");
+    });
+    ok($rc1 == WebView::ERROR_OK(), "bind succeeded");
+
+    my int $rc_dup = WebView::bind($w, "asyncFn", func (str $id, str $req) void {});
+    ok($rc_dup == WebView::ERROR_DUPLICATE(), "duplicate bind returns ERROR_DUPLICATE");
+
+    ok(WebView::unbind($w, "asyncFn") == WebView::ERROR_OK(), "unbind succeeded");
+    ok(WebView::unbind($w, "nonexistent") == WebView::ERROR_NOT_FOUND(), "unbind missing returns ERROR_NOT_FOUND");
+
+    my int $rc_sync = WebView::bind_sync($w, "syncFn", func (str $req) str {
+        return "true";
+    });
+    ok($rc_sync == WebView::ERROR_OK(), "bind_sync succeeded");
+
+    # Dispatch + run + terminate round-trip
+    my hash %state = ("dispatched" => 0);
+    my int $rc_disp = WebView::dispatch($w, func (int $wv) void {
+        $state{"dispatched"} = 1;
+        WebView::eval($wv, "void(0);");
+        WebView::terminate($wv);
+    });
+    ok($rc_disp == WebView::ERROR_OK(), "dispatch scheduled closure");
+
+    ok(WebView::run($w) == WebView::ERROR_OK(), "WebView::run exited cleanly after terminate");
+    ok($state{"dispatched"} == 1, "dispatch closure executed inside event loop");
+
+    ok(WebView::destroy($w) == WebView::ERROR_OK(), "WebView::destroy succeeded");
+
+    say("1.." . ($passed + $failed));
+    if ($failed > 0) {
+        say("FAILED: " . $failed . " test(s)");
+        return 1;
+    }
+    say("All " . $passed . " webview tests passed!");
+    return 0;
+}

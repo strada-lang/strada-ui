@@ -1,0 +1,27 @@
+# Build outputs
+*.o
+*.so
+*.dylib
+*.a
+*.exe
+*.c
+
+# Compiled examples & tests
+libui/examples/hello
+libui/examples/gallery
+libui/examples/drawing
+libui/t/test_libui
+
+gtk4/examples/hello
+gtk4/examples/gallery
+gtk4/examples/todo
+gtk4/t/test_gtk4
+
+webview/build/
+webview/examples/hello
+webview/examples/notes
+webview/t/test_webview
+
+# Vendored / fetched C dependencies
+libui/vendor/
+webview/vendor/

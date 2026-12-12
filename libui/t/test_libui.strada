@@ -1,0 +1,134 @@
+use lib ".";
+use lib "..";
+use libui;
+
+our int $passed = 0;
+our int $failed = 0;
+
+func ok(int $cond, str $msg) void {
+    if ($cond) {
+        $passed = $passed + 1;
+        say("ok " . ($passed + $failed) . " - " . $msg);
+    } else {
+        $failed = $failed + 1;
+        say("not ok " . ($passed + $failed) . " - " . $msg);
+    }
+}
+
+func main() int {
+    my str $err = libui::init();
+    ok(length($err) == 0, "libui::init succeeded");
+
+    # Window creation and properties
+    my int $win = libui::new_window("Test Window", 320, 240, 0);
+    ok($win != 0, "new_window returns non-zero handle");
+    ok(libui::window_title($win) eq "Test Window", "window_title matches");
+    libui::window_set_title($win, "Updated Title");
+    ok(libui::window_title($win) eq "Updated Title", "window_set_title updates title");
+
+    libui::window_set_margined($win, 1);
+    ok(libui::window_margined($win) == 1, "window_set_margined works");
+
+    # Box & controls
+    my int $vbox = libui::new_vertical_box();
+    libui::box_set_padded($vbox, 1);
+    ok(libui::box_padded($vbox) == 1, "box_set_padded works");
+
+    my int $lbl = libui::new_label("Initial");
+    ok(libui::label_text($lbl) eq "Initial", "label_text matches");
+    libui::label_set_text($lbl, "Changed");
+    ok(libui::label_text($lbl) eq "Changed", "label_set_text updates text");
+
+    my int $btn = libui::new_button("Press");
+    ok(libui::button_text($btn) eq "Press", "button_text matches");
+    libui::button_set_text($btn, "Pressed");
+    ok(libui::button_text($btn) eq "Pressed", "button_set_text updates text");
+
+    my int $chk = libui::new_checkbox("Check me");
+    ok(libui::checkbox_checked($chk) == 0, "checkbox starts unchecked");
+    libui::checkbox_set_checked($chk, 1);
+    ok(libui::checkbox_checked($chk) == 1, "checkbox_set_checked works");
+
+    my int $ent = libui::new_entry();
+    libui::entry_set_text($ent, "Hello Strada");
+    ok(libui::entry_text($ent) eq "Hello Strada", "entry text round-trip");
+    libui::entry_set_read_only($ent, 1);
+    ok(libui::entry_read_only($ent) == 1, "entry_set_read_only works");
+
+    my int $ml = libui::new_multiline_entry();
+    libui::multiline_entry_set_text($ml, "Line 1\n");
+    libui::multiline_entry_append($ml, "Line 2");
+    ok(libui::multiline_entry_text($ml) eq "Line 1\nLine 2", "multiline entry set/append");
+
+    my int $spin = libui::new_spinbox(0, 100);
+    libui::spinbox_set_value($spin, 55);
+    ok(libui::spinbox_value($spin) == 55, "spinbox round-trip");
+
+    my int $slider = libui::new_slider(0, 100);
+    libui::slider_set_value($slider, 75);
+    ok(libui::slider_value($slider) == 75, "slider round-trip");
+
+    my int $pb = libui::new_progress_bar();
+    libui::progress_bar_set_value($pb, 60);
+    ok(libui::progress_bar_value($pb) == 60, "progress bar round-trip");
+
+    my int $combo = libui::new_combobox();
+    libui::combobox_append($combo, "One");
+    libui::combobox_append($combo, "Two");
+    libui::combobox_set_selected($combo, 1);
+    ok(libui::combobox_num_items($combo) == 2, "combobox num_items");
+    ok(libui::combobox_selected($combo) == 1, "combobox selected");
+
+    my int $radio = libui::new_radio_buttons();
+    libui::radio_buttons_append($radio, "A");
+    libui::radio_buttons_append($radio, "B");
+    libui::radio_buttons_set_selected($radio, 1);
+    ok(libui::radio_buttons_selected($radio) == 1, "radio_buttons selected");
+
+    my int $cbtn = libui::new_color_button();
+    libui::color_button_set_color($cbtn, 0.25, 0.5, 0.75, 1.0);
+    my scalar $col = libui::color_button_color($cbtn);
+    ok(defined($col) && $col->{"r"} > 0.2 && $col->{"r"} < 0.3, "color_button color round-trip");
+
+    my int $tab = libui::new_tab();
+    libui::box_append($vbox, $lbl, 0);
+    libui::box_append($vbox, $btn, 0);
+    libui::box_append($vbox, $chk, 0);
+    libui::box_append($vbox, $ent, 0);
+    libui::box_append($vbox, $ml, 1);
+    libui::box_append($vbox, $spin, 0);
+    libui::box_append($vbox, $slider, 0);
+    libui::box_append($vbox, $pb, 0);
+    libui::box_append($vbox, $combo, 0);
+    libui::box_append($vbox, $radio, 0);
+    libui::box_append($vbox, $cbtn, 0);
+    ok(libui::box_num_children($vbox) == 11, "box_num_children == 11");
+
+    libui::tab_append($tab, "Main", $vbox);
+    ok(libui::tab_num_pages($tab) == 1, "tab_num_pages == 1");
+    libui::window_set_child($win, $tab);
+
+    # Register & replace callback + queue_main round-trip
+    my hash %state = ("ran" => 0);
+    libui::button_on_clicked($btn, func (int $b) void { $state{"ran"} = 99; });
+    libui::button_on_clicked($btn, func (int $b) void { $state{"ran"} = 100; });
+
+    libui::queue_main(func () void {
+        $state{"ran"} = 1;
+        libui::quit();
+    });
+    libui::run();
+    ok($state{"ran"} == 1, "queue_main executed Strada closure and quit cleanly");
+
+    libui::control_destroy($win);
+    libui::uninit();
+    ok(1, "uninit completed cleanly");
+
+    say("1.." . ($passed + $failed));
+    if ($failed > 0) {
+        say("FAILED: " . $failed . " test(s)");
+        return 1;
+    }
+    say("All " . $passed . " libui tests passed!");
+    return 0;
+}

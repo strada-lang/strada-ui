@@ -1,0 +1,64 @@
+use lib ".";
+use lib "..";
+use libui;
+
+func main() int {
+    libui::init_or_die();
+
+    my int $win = libui::new_window("Hello Strada + libui-ng", 380, 160, 0);
+    libui::window_set_margined($win, 1);
+
+    libui::window_on_closing($win, func (int $w) int {
+        libui::quit();
+        return 1;
+    });
+
+    libui::on_should_quit(func () int {
+        libui::control_destroy($win);
+        return 1;
+    });
+
+    my int $vbox = libui::new_vertical_box();
+    libui::box_set_padded($vbox, 1);
+
+    my int $label = libui::new_label("Welcome to Strada native GUI (libui-ng)!");
+    my int $entry = libui::new_entry();
+    libui::entry_set_text($entry, "World");
+
+    my int $hbox = libui::new_horizontal_box();
+    libui::box_set_padded($hbox, 1);
+
+    my int $btn_greet = libui::new_button("Greet");
+    my int $btn_quit = libui::new_button("Quit");
+
+    my hash %state = ("count" => 0);
+
+    libui::button_on_clicked($btn_greet, func (int $b) void {
+        $state{"count"} = $state{"count"} + 1;
+        my str $name = libui::entry_text($entry);
+        if (length($name) == 0) {
+            $name = "Strada";
+        }
+        libui::label_set_text($label, "Hello, " . $name . "! (clicks: " . $state{"count"} . ")");
+    });
+
+    libui::button_on_clicked($btn_quit, func (int $b) void {
+        libui::control_destroy($win);
+        libui::quit();
+    });
+
+    libui::box_append($hbox, $btn_greet, 1);
+    libui::box_append($hbox, $btn_quit, 0);
+
+    libui::box_append($vbox, $label, 0);
+    libui::box_append($vbox, $entry, 0);
+    libui::box_append($vbox, libui::new_horizontal_separator(), 0);
+    libui::box_append($vbox, $hbox, 0);
+
+    libui::window_set_child($win, $vbox);
+    libui::control_show($win);
+
+    libui::run();
+    libui::uninit();
+    return 0;
+}

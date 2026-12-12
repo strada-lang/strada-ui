@@ -1,0 +1,92 @@
+use lib ".";
+use lib "..";
+use libui;
+
+func main() int {
+    libui::init_or_die();
+
+    my int $win = libui::new_window("Strada libui-ng 2D Drawing", 560, 420, 0);
+    libui::window_set_margined($win, 1);
+    libui::window_on_closing($win, func (int $w) int {
+        libui::quit();
+        return 1;
+    });
+
+    my array @dots = ();
+
+    my int $vbox = libui::new_vertical_box();
+    libui::box_set_padded($vbox, 1);
+
+    my int $info = libui::new_label("Click anywhere on the canvas to place circles.");
+
+    my int $area = libui::new_area({
+        "draw" => func (int $a, scalar $p) void {
+            my int $ctx = $p->{"context"};
+            my num $w = $p->{"area_width"};
+            my num $h = $p->{"area_height"};
+
+            # Dark slate background
+            libui::draw_fill_rect($ctx, 0.0, 0.0, $w, $h, 0.11, 0.13, 0.17, 1.0);
+
+            # Subtle grid
+            my int $grid = libui::draw_new_path(libui::DRAW_FILL_WINDING());
+            my num $gx = 40.0;
+            while ($gx < $w) {
+                libui::draw_path_new_figure($grid, $gx, 0.0);
+                libui::draw_path_line_to($grid, $gx, $h);
+                $gx = $gx + 40.0;
+            }
+            my num $gy = 40.0;
+            while ($gy < $h) {
+                libui::draw_path_new_figure($grid, 0.0, $gy);
+                libui::draw_path_line_to($grid, $w, $gy);
+                $gy = $gy + 40.0;
+            }
+            libui::draw_path_end($grid);
+            libui::draw_stroke_solid($ctx, $grid, 1.0, 1.0, 1.0, 0.08, 1.0,
+                                     libui::DRAW_CAP_FLAT(), libui::DRAW_JOIN_MITER());
+            libui::draw_free_path($grid);
+
+            # Placed circles
+            my int $i = 0;
+            my int $n = size(@dots);
+            while ($i < $n) {
+                my scalar $d = $dots[$i];
+                libui::draw_fill_circle($ctx, $d->{"x"}, $d->{"y"}, 18.0,
+                                        $d->{"r"}, $d->{"g"}, $d->{"b"}, 0.85);
+                $i = $i + 1;
+            }
+
+            libui::draw_text($ctx, "Strada + libui-ng Canvas (" . $n . " circles)",
+                             14.0, 12.0, $w - 28.0, "", 14.0, 0.92, 0.94, 0.98, 1.0,
+                             libui::TEXT_ALIGN_LEFT());
+        },
+        "mouse_event" => func (int $a, scalar $ev) void {
+            if ($ev->{"down"} == 1) {
+                my int $n = size(@dots);
+                my num $r = (($n * 53) % 100) / 100.0 * 0.6 + 0.35;
+                my num $g = (($n * 97) % 100) / 100.0 * 0.6 + 0.35;
+                my num $b = (($n * 31) % 100) / 100.0 * 0.6 + 0.35;
+                push(@dots, { "x" => $ev->{"x"}, "y" => $ev->{"y"}, "r" => $r, "g" => $g, "b" => $b });
+                libui::area_queue_redraw_all($a);
+            }
+        }
+    });
+
+    my int $btn_clear = libui::new_button("Clear Canvas");
+    libui::button_on_clicked($btn_clear, func (int $b) void {
+        @dots = ();
+        libui::area_queue_redraw_all($area);
+    });
+
+    libui::box_append($vbox, $info, 0);
+    libui::box_append($vbox, $area, 1);
+    libui::box_append($vbox, $btn_clear, 0);
+
+    libui::window_set_child($win, $vbox);
+    libui::control_show($win);
+
+    libui::run();
+    libui::uninit();
+    return 0;
+}

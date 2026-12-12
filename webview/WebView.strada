@@ -1,0 +1,525 @@
+=head1 NAME
+
+WebView - Cross-platform native WebView bindings (webview/webview) for Strada
+
+=head1 SYNOPSIS
+
+    use lib "/path/to/strada-ui/webview";
+    use WebView;
+
+    func main() int {
+        my int $w = WebView::create(1);
+        WebView::set_title($w, "Hello Strada + WebView");
+        WebView::set_size($w, 600, 400, WebView::HINT_NONE());
+
+        my hash %state = ("count" => 0);
+        WebView::bind_sync($w, "increment", func (str $req) str {
+            $state{"count"} = $state{"count"} + 1;
+            return "" . $state{"count"};
+        });
+
+        WebView::set_html($w, "<h1>Hello from Strada!</h1>
+            <button onclick='increment().then(n => document.getElementById(\"c\").textContent = n)'>Click</button>
+            <span id='c'>0</span>");
+
+        WebView::run($w);
+        WebView::destroy($w);
+        return 0;
+    }
+
+=head1 DESCRIPTION
+
+B<WebView> provides Strada bindings to B<webview/webview>, opening a native
+desktop window hosting the OS's built-in browser engine (no Electron/Chromium
+bundle required):
+
+=over 4
+
+=item * B<macOS> — Native Cocoa + WKWebView
+
+=item * B<Linux> — Native GTK + WebKitGTK
+
+=item * B<Windows> — Native Win32 + WebView2 (Edge)
+
+=back
+
+Note on Strada closures: Strada captures scalar variables by value, while
+hashes and arrays are shared. Store mutable state in a hash
+(C<my hash %state = (...);>) or capture a scalar reference (C<my scalar $ref = \$n;>).
+
+=cut
+
+package WebView;
+version "1.0.0";
+
+__C__ {
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include "webview/api.h"
+
+static int swv_is_undef(StradaValue *sv) {
+    return (sv == NULL) || (!STRADA_IS_TAGGED_INT(sv) && sv->type == STRADA_UNDEF);
+}
+
+typedef struct StradaWVBindNode {
+    webview_t w;
+    char *name;
+    StradaValue *cb;
+    int is_sync;
+    struct StradaWVBindNode *next;
+} StradaWVBindNode;
+
+static StradaWVBindNode *swv_bind_head = NULL;
+
+typedef struct StradaWVDispNode {
+    webview_t w;
+    StradaValue *cb;
+    struct StradaWVDispNode *next;
+} StradaWVDispNode;
+
+static StradaWVDispNode *swv_disp_head = NULL;
+
+static void swv_remove_bind(webview_t w, const char *name) {
+    StradaWVBindNode **pp = &swv_bind_head;
+    while (*pp) {
+        StradaWVBindNode *cur = *pp;
+        if (cur->w == w && strcmp(cur->name, name) == 0) {
+            *pp = cur->next;
+            if (cur->cb) strada_decref(cur->cb);
+            free(cur->name);
+            free(cur);
+            return;
+        }
+        pp = &cur->next;
+    }
+}
+
+static void swv_remove_all_for_webview(webview_t w) {
+    StradaWVBindNode **pp = &swv_bind_head;
+    while (*pp) {
+        StradaWVBindNode *cur = *pp;
+        if (cur->w == w) {
+            *pp = cur->next;
+            if (cur->cb) strada_decref(cur->cb);
+            free(cur->name);
+            free(cur);
+        } else {
+            pp = &cur->next;
+        }
+    }
+    StradaWVDispNode **dp = &swv_disp_head;
+    while (*dp) {
+        StradaWVDispNode *cur = *dp;
+        if (cur->w == w) {
+            *dp = cur->next;
+            if (cur->cb) strada_decref(cur->cb);
+            free(cur);
+        } else {
+            dp = &cur->next;
+        }
+    }
+}
+
+static void swv_bind_trampoline(const char *id, const char *req, void *arg) {
+    StradaWVBindNode *node = (StradaWVBindNode *)arg;
+    if (!node || !node->cb) return;
+    if (node->is_sync) {
+        StradaValue *a0 = strada_new_str(req ? req : "[]");
+        StradaValue *ret = strada_closure_call1_pin(node->cb, a0);
+        strada_decref(a0);
+        if (!ret || swv_is_undef(ret)) {
+            webview_return(node->w, id, 0, "");
+        } else {
+            char *res = strada_to_str(ret);
+            webview_return(node->w, id, 0, res ? res : "");
+            free(res);
+        }
+        if (ret) strada_decref(ret);
+    } else {
+        StradaValue *a0 = strada_new_str(id ? id : "");
+        StradaValue *a1 = strada_new_str(req ? req : "[]");
+        StradaValue *ret = strada_closure_call2_pin(node->cb, a0, a1);
+        strada_decref(a0);
+        strada_decref(a1);
+        if (ret) strada_decref(ret);
+    }
+}
+
+static void swv_dispatch_trampoline(webview_t w, void *arg) {
+    StradaWVDispNode *target = (StradaWVDispNode *)arg;
+    if (!target) return;
+    StradaValue *cb = NULL;
+    StradaWVDispNode **dp = &swv_disp_head;
+    while (*dp) {
+        if (*dp == target) {
+            *dp = target->next;
+            cb = target->cb;
+            free(target);
+            break;
+        }
+        dp = &((*dp)->next);
+    }
+    if (cb) {
+        StradaValue *a0 = strada_new_int((int64_t)(intptr_t)w);
+        StradaValue *ret = strada_closure_call1_pin(cb, a0);
+        if (ret) strada_decref(ret);
+        strada_decref(cb);
+    }
+}
+}
+
+# ============================================================================
+# Constants
+# ============================================================================
+
+# Window size hints (webview_hint_t)
+func HINT_NONE() int  { return 0; }
+func HINT_MIN() int   { return 1; }
+func HINT_MAX() int   { return 2; }
+func HINT_FIXED() int { return 3; }
+
+# Native handle kinds (webview_native_handle_kind_t)
+func HANDLE_UI_WINDOW() int          { return 0; }
+func HANDLE_UI_WIDGET() int          { return 1; }
+func HANDLE_BROWSER_CONTROLLER() int { return 2; }
+
+# Error codes (webview_error_t)
+func ERROR_MISSING_DEPENDENCY() int { return -5; }
+func ERROR_CANCELED() int           { return -4; }
+func ERROR_INVALID_STATE() int      { return -3; }
+func ERROR_INVALID_ARGUMENT() int   { return -2; }
+func ERROR_UNSPECIFIED() int        { return -1; }
+func ERROR_OK() int                 { return 0; }
+func ERROR_DUPLICATE() int          { return 1; }
+func ERROR_NOT_FOUND() int          { return 2; }
+
+# ============================================================================
+# Version
+# ============================================================================
+
+func version() scalar {
+    my scalar $res = undef;
+    __C__ {
+        const webview_version_info_t *vi = webview_version();
+        if (vi) {
+            StradaValue *hv = strada_new_hash();
+            strada_hash_set_take(hv->value.hv, "major",          strada_new_int(vi->version.major));
+            strada_hash_set_take(hv->value.hv, "minor",          strada_new_int(vi->version.minor));
+            strada_hash_set_take(hv->value.hv, "patch",          strada_new_int(vi->version.patch));
+            strada_hash_set_take(hv->value.hv, "version_number", strada_new_str(vi->version_number));
+            strada_hash_set_take(hv->value.hv, "pre_release",    strada_new_str(vi->pre_release));
+            strada_hash_set_take(hv->value.hv, "build_metadata", strada_new_str(vi->build_metadata));
+            strada_decref(res);
+            res = strada_ref_create_take(hv);
+        }
+    }
+    return $res;
+}
+
+func version_string() str {
+    my str $res = "";
+    __C__ {
+        const webview_version_info_t *vi = webview_version();
+        if (vi) {
+            strada_decref(res);
+            res = strada_new_str(vi->version_number);
+        }
+    }
+    return $res;
+}
+
+# ============================================================================
+# Lifecycle & Native Handles
+# ============================================================================
+
+func create(int $debug) int {
+    my int $ret = 0;
+    __C__ {
+        webview_t w = webview_create((int)strada_to_int(debug), NULL);
+        ret = strada_new_int((int64_t)(intptr_t)w);
+    }
+    return $ret;
+}
+
+func create_with_window(int $debug, int $native_window) int {
+    my int $ret = 0;
+    __C__ {
+        void *win = (void *)(intptr_t)strada_to_int(native_window);
+        webview_t w = webview_create((int)strada_to_int(debug), win);
+        ret = strada_new_int((int64_t)(intptr_t)w);
+    }
+    return $ret;
+}
+
+func destroy(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            swv_remove_all_for_webview(wv);
+            ret = strada_new_int((int64_t)webview_destroy(wv));
+        }
+    }
+    return $ret;
+}
+
+func run(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) ret = strada_new_int((int64_t)webview_run(wv));
+    }
+    return $ret;
+}
+
+func terminate(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) ret = strada_new_int((int64_t)webview_terminate(wv));
+    }
+    return $ret;
+}
+
+func dispatch(int $w, scalar $cb) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv && !swv_is_undef(cb)) {
+            StradaWVDispNode *node = (StradaWVDispNode *)calloc(1, sizeof(StradaWVDispNode));
+            if (node) {
+                node->w = wv;
+                strada_incref(cb);
+                node->cb = cb;
+                node->next = swv_disp_head;
+                swv_disp_head = node;
+                webview_error_t err = webview_dispatch(wv, swv_dispatch_trampoline, node);
+                if (WEBVIEW_FAILED(err)) {
+                    /* Clean up immediately if dispatch failed */
+                    StradaWVDispNode **dp = &swv_disp_head;
+                    while (*dp) {
+                        if (*dp == node) { *dp = node->next; break; }
+                        dp = &((*dp)->next);
+                    }
+                    strada_decref(node->cb);
+                    free(node);
+                }
+                ret = strada_new_int((int64_t)err);
+            }
+        }
+    }
+    return $ret;
+}
+
+func get_window(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) ret = strada_new_int((int64_t)(intptr_t)webview_get_window(wv));
+    }
+    return $ret;
+}
+
+func get_native_handle(int $w, int $kind) int {
+    my int $ret = 0;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            void *h = webview_get_native_handle(wv, (webview_native_handle_kind_t)strada_to_int(kind));
+            ret = strada_new_int((int64_t)(intptr_t)h);
+        }
+    }
+    return $ret;
+}
+
+# ============================================================================
+# Window & Content
+# ============================================================================
+
+func set_title(int $w, str $title) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            char *t = strada_to_str(title);
+            ret = strada_new_int((int64_t)webview_set_title(wv, t));
+            free(t);
+        }
+    }
+    return $ret;
+}
+
+func set_size(int $w, int $width, int $height, int $hints) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            ret = strada_new_int((int64_t)webview_set_size(wv,
+                (int)strada_to_int(width), (int)strada_to_int(height),
+                (webview_hint_t)strada_to_int(hints)));
+        }
+    }
+    return $ret;
+}
+
+func navigate(int $w, str $url) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            char *u = strada_to_str(url);
+            ret = strada_new_int((int64_t)webview_navigate(wv, u));
+            free(u);
+        }
+    }
+    return $ret;
+}
+
+func set_html(int $w, str $html) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            char *h = strada_to_str(html);
+            ret = strada_new_int((int64_t)webview_set_html(wv, h));
+            free(h);
+        }
+    }
+    return $ret;
+}
+
+func init_js(int $w, str $js) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            char *s = strada_to_str(js);
+            ret = strada_new_int((int64_t)webview_init(wv, s));
+            free(s);
+        }
+    }
+    return $ret;
+}
+
+func eval(int $w, str $js) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            char *s = strada_to_str(js);
+            ret = strada_new_int((int64_t)webview_eval(wv, s));
+            free(s);
+        }
+    }
+    return $ret;
+}
+
+# ============================================================================
+# JavaScript <-> Strada RPC Bindings
+# ============================================================================
+
+# Async binding: callback receives ($id, $req_json) and calls WebView::return_result(...)
+func bind(int $w, str $name, scalar $cb) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv && !swv_is_undef(cb)) {
+            char *n = strada_to_str(name);
+            StradaWVBindNode *node = (StradaWVBindNode *)calloc(1, sizeof(StradaWVBindNode));
+            if (node) {
+                node->w = wv;
+                node->name = strdup(n);
+                strada_incref(cb);
+                node->cb = cb;
+                node->is_sync = 0;
+                webview_error_t err = webview_bind(wv, n, swv_bind_trampoline, node);
+                if (err == WEBVIEW_ERROR_OK) {
+                    node->next = swv_bind_head;
+                    swv_bind_head = node;
+                } else {
+                    strada_decref(node->cb);
+                    free(node->name);
+                    free(node);
+                }
+                ret = strada_new_int((int64_t)err);
+            }
+            free(n);
+        }
+    }
+    return $ret;
+}
+
+# Sync binding: callback receives ($req_json) and returns a JSON string (or undef)
+func bind_sync(int $w, str $name, scalar $cb) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv && !swv_is_undef(cb)) {
+            char *n = strada_to_str(name);
+            StradaWVBindNode *node = (StradaWVBindNode *)calloc(1, sizeof(StradaWVBindNode));
+            if (node) {
+                node->w = wv;
+                node->name = strdup(n);
+                strada_incref(cb);
+                node->cb = cb;
+                node->is_sync = 1;
+                webview_error_t err = webview_bind(wv, n, swv_bind_trampoline, node);
+                if (err == WEBVIEW_ERROR_OK) {
+                    node->next = swv_bind_head;
+                    swv_bind_head = node;
+                } else {
+                    strada_decref(node->cb);
+                    free(node->name);
+                    free(node);
+                }
+                ret = strada_new_int((int64_t)err);
+            }
+            free(n);
+        }
+    }
+    return $ret;
+}
+
+func unbind(int $w, str $name) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            char *n = strada_to_str(name);
+            webview_error_t err = webview_unbind(wv, n);
+            if (err == WEBVIEW_ERROR_OK) {
+                swv_remove_bind(wv, n);
+            }
+            free(n);
+            ret = strada_new_int((int64_t)err);
+        }
+    }
+    return $ret;
+}
+
+func return_result(int $w, str $id, int $status, str $result_json) int {
+    my int $ret = -2;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            char *i = strada_to_str(id);
+            char *r = strada_to_str(result_json);
+            ret = strada_new_int((int64_t)webview_return(wv, i, (int)strada_to_int(status), r));
+            free(i);
+            free(r);
+        }
+    }
+    return $ret;
+}
+
+# Helper to quote a Strada string as a valid JSON string literal
+func json_quote(str $s) str {
+    my str $out = $s;
+    $out = replace_all($out, "\\", "\\\\");
+    $out = replace_all($out, "\"", "\\\"");
+    $out = replace_all($out, "\n", "\\n");
+    $out = replace_all($out, "\r", "\\r");
+    $out = replace_all($out, "\t", "\\t");
+    return "\"" . $out . "\"";
+}

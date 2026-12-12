@@ -1,0 +1,218 @@
+use lib ".";
+use lib "..";
+use gtk4;
+
+func main() int {
+    my int $app = gtk4::application_new("org.strada.gtk4.gallery", gtk4::APP_FLAGS_NON_UNIQUE());
+
+    gtk4::application_on_activate($app, func (int $a) void {
+        gtk4::css_load_global("
+            .section-title { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+            .status-bar { padding: 8px 12px; border-top: 1px solid alpha(currentColor, 0.15); }
+        ");
+
+        my int $win = gtk4::application_window_new($a);
+        gtk4::window_set_title($win, "Strada GTK 4 Widget Gallery");
+        gtk4::window_set_default_size($win, 680, 500);
+
+        # HeaderBar with StackSwitcher and App Menu
+        my int $hb = gtk4::header_bar_new();
+        my int $stack = gtk4::stack_new();
+        gtk4::stack_set_transition_type($stack, gtk4::STACK_TRANSITION_SLIDE_LEFT_RIGHT());
+        my int $switcher = gtk4::stack_switcher_new();
+        gtk4::stack_switcher_set_stack($switcher, $stack);
+        gtk4::header_bar_set_title_widget($hb, $switcher);
+
+        my int $menu = gtk4::menu_new();
+        gtk4::menu_append($menu, "About", "app.about");
+        gtk4::menu_append($menu, "Quit", "app.quit");
+
+        my int $mbtn = gtk4::menu_button_new();
+        gtk4::menu_button_set_icon_name($mbtn, "open-menu-symbolic");
+        gtk4::menu_button_set_menu_model($mbtn, $menu);
+        gtk4::header_bar_pack_end($hb, $mbtn);
+        gtk4::window_set_titlebar($win, $hb);
+
+        gtk4::application_add_action($a, "about", func (int $act) void {
+            gtk4::alert_dialog_show($win, "Strada GTK 4 Gallery",
+                "Running on GTK " . gtk4::version_string(), ["OK"], undef);
+        });
+        gtk4::application_add_action($a, "quit", func (int $act) void {
+            gtk4::application_quit($a);
+        });
+        gtk4::application_set_accels_for_action($a, "app.quit", "<Primary>q");
+
+        # Status bar at bottom
+        my int $status = gtk4::label_new("Ready (GTK " . gtk4::version_string() . ")");
+        gtk4::label_set_xalign($status, 0.0);
+        gtk4::widget_add_css_class($status, "status-bar");
+
+        # --- Page 1: Inputs & Toggles ---
+        my int $p1 = gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), 12);
+        gtk4::widget_set_margins($p1, 20);
+
+        my int $grid = gtk4::grid_new();
+        gtk4::grid_set_row_spacing($grid, 10);
+        gtk4::grid_set_column_spacing($grid, 12);
+
+        my int $ent = gtk4::entry_new();
+        gtk4::entry_set_placeholder_text($ent, "Type something...");
+        gtk4::widget_set_hexpand($ent, 1);
+        gtk4::entry_on_changed($ent, func (int $e) void {
+            gtk4::label_set_text($status, "Entry: " . gtk4::entry_get_text($e));
+        });
+
+        my int $pw = gtk4::password_entry_new();
+        gtk4::password_entry_set_show_peek_icon($pw, 1);
+        gtk4::widget_set_hexpand($pw, 1);
+
+        my int $dd = gtk4::drop_down_new_from_strings(["macOS (Quartz)", "Linux (Wayland/X11)", "Windows (Win32)"]);
+        gtk4::widget_set_hexpand($dd, 1);
+        gtk4::drop_down_on_selected($dd, func (int $d) void {
+            gtk4::label_set_text($status, "Platform: " . gtk4::drop_down_get_selected_string($d));
+        });
+
+        my int $sw = gtk4::switch_new();
+        gtk4::widget_set_halign($sw, gtk4::ALIGN_START());
+        gtk4::switch_on_state_set($sw, func (int $s, int $on) int {
+            gtk4::label_set_text($status, "Switch is " . ($on ? "ON" : "OFF"));
+            return 0;
+        });
+
+        my int $l1 = gtk4::label_new("Text Entry:");
+        my int $l2 = gtk4::label_new("Password:");
+        my int $l3 = gtk4::label_new("Target OS:");
+        my int $l4 = gtk4::label_new("Dark Accent:");
+        gtk4::label_set_xalign($l1, 1.0);
+        gtk4::label_set_xalign($l2, 1.0);
+        gtk4::label_set_xalign($l3, 1.0);
+        gtk4::label_set_xalign($l4, 1.0);
+
+        gtk4::grid_attach($grid, $l1, 0, 0, 1, 1);
+        gtk4::grid_attach($grid, $ent, 1, 0, 1, 1);
+        gtk4::grid_attach($grid, $l2, 0, 1, 1, 1);
+        gtk4::grid_attach($grid, $pw, 1, 1, 1, 1);
+        gtk4::grid_attach($grid, $l3, 0, 2, 1, 1);
+        gtk4::grid_attach($grid, $dd, 1, 2, 1, 1);
+        gtk4::grid_attach($grid, $l4, 0, 3, 1, 1);
+        gtk4::grid_attach($grid, $sw, 1, 3, 1, 1);
+
+        # Radio group (GTK 4 CheckButtons with set_group)
+        my int $rbox = gtk4::box_new(gtk4::ORIENTATION_HORIZONTAL(), 16);
+        my int $r1 = gtk4::check_button_new_with_label("Small");
+        my int $r2 = gtk4::check_button_new_with_label("Medium");
+        my int $r3 = gtk4::check_button_new_with_label("Large");
+        gtk4::check_button_set_group($r2, $r1);
+        gtk4::check_button_set_group($r3, $r1);
+        gtk4::check_button_set_active($r2, 1);
+        gtk4::box_append($rbox, $r1);
+        gtk4::box_append($rbox, $r2);
+        gtk4::box_append($rbox, $r3);
+
+        # Dialog buttons
+        my int $dbox = gtk4::box_new(gtk4::ORIENTATION_HORIZONTAL(), 8);
+        my int $btn_alert = gtk4::button_new_with_label("Alert Dialog");
+        my int $btn_open = gtk4::button_new_with_label("Open File...");
+
+        gtk4::button_on_clicked($btn_alert, func (int $b) void {
+            gtk4::alert_dialog_show($win, "Confirm Action", "Choose a button below.",
+                ["Cancel", "Proceed"], func (int $idx) void {
+                    gtk4::label_set_text($status, "Alert dialog choice index: " . $idx);
+                });
+        });
+        gtk4::button_on_clicked($btn_open, func (int $b) void {
+            gtk4::file_dialog_open($win, "Choose a file", func (scalar $path) void {
+                if (defined($path)) {
+                    gtk4::label_set_text($status, "Opened: " . $path);
+                } else {
+                    gtk4::label_set_text($status, "Open file cancelled.");
+                }
+            });
+        });
+        gtk4::box_append($dbox, $btn_alert);
+        gtk4::box_append($dbox, $btn_open);
+
+        gtk4::box_append($p1, $grid);
+        gtk4::box_append($p1, gtk4::separator_new(gtk4::ORIENTATION_HORIZONTAL()));
+        gtk4::box_append($p1, $rbox);
+        gtk4::box_append($p1, $dbox);
+        gtk4::stack_add_titled($stack, $p1, "controls", "Controls");
+
+        # --- Page 2: Sliders, SpinButton & Progress ---
+        my int $p2 = gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), 14);
+        gtk4::widget_set_margins($p2, 20);
+
+        my int $spin = gtk4::spin_button_new_with_range(0.0, 100.0, 1.0);
+        my int $scale = gtk4::scale_new_with_range(gtk4::ORIENTATION_HORIZONTAL(), 0.0, 100.0, 1.0);
+        my int $pbar = gtk4::progress_bar_new();
+        gtk4::progress_bar_set_show_text($pbar, 1);
+
+        gtk4::spin_button_set_value($spin, 35.0);
+        gtk4::scale_set_value($scale, 35.0);
+        gtk4::progress_bar_set_fraction($pbar, 0.35);
+
+        gtk4::spin_button_on_value_changed($spin, func (int $s) void {
+            my num $v = gtk4::spin_button_get_value($s);
+            gtk4::scale_set_value($scale, $v);
+            gtk4::progress_bar_set_fraction($pbar, $v / 100.0);
+        });
+        gtk4::scale_on_value_changed($scale, func (int $s) void {
+            my num $v = gtk4::scale_get_value($s);
+            gtk4::spin_button_set_value($spin, $v);
+            gtk4::progress_bar_set_fraction($pbar, $v / 100.0);
+        });
+
+        my int $tv = gtk4::text_view_new();
+        gtk4::text_view_set_monospace($tv, 1);
+        gtk4::text_view_set_wrap_mode($tv, gtk4::WRAP_WORD());
+        gtk4::text_view_set_text($tv, "# Multiline GtkTextView\n# Edit text here...\n");
+        my int $swin = gtk4::scrolled_window_new();
+        gtk4::scrolled_window_set_child($swin, $tv);
+        gtk4::widget_set_vexpand($swin, 1);
+
+        gtk4::box_append($p2, $spin);
+        gtk4::box_append($p2, $scale);
+        gtk4::box_append($p2, $pbar);
+        gtk4::box_append($p2, $swin);
+        gtk4::stack_add_titled($stack, $p2, "numeric", "Numeric & Text");
+
+        # --- Page 3: Cairo DrawingArea ---
+        my int $da = gtk4::drawing_area_new();
+        gtk4::drawing_area_set_content_size($da, 400, 300);
+        gtk4::drawing_area_set_draw_func($da, func (int $area, int $cr, int $w, int $h) void {
+            gtk4::cairo_set_source_rgba($cr, 0.09, 0.11, 0.16, 1.0);
+            gtk4::cairo_paint($cr);
+
+            # Draw colorful concentric rings
+            my int $i = 0;
+            while ($i < 6) {
+                my num $r = 30.0 + $i * 22.0;
+                gtk4::cairo_set_source_rgba($cr, 0.25 + $i * 0.12, 0.65 - $i * 0.06, 0.95 - $i * 0.1, 0.85);
+                gtk4::cairo_set_line_width($cr, 4.0);
+                gtk4::cairo_arc($cr, $w / 2.0, $h / 2.0, $r, 0.0, 6.283185307179586);
+                gtk4::cairo_stroke($cr);
+                $i = $i + 1;
+            }
+
+            gtk4::cairo_set_source_rgba($cr, 0.95, 0.96, 1.0, 1.0);
+            gtk4::cairo_select_font_face($cr, "Sans", 1);
+            gtk4::cairo_set_font_size($cr, 18.0);
+            gtk4::cairo_move_to($cr, 20.0, 34.0);
+            gtk4::cairo_show_text($cr, "Cairo 2D Drawing in Strada + GTK 4");
+        });
+        gtk4::stack_add_titled($stack, $da, "canvas", "Canvas");
+
+        # Root layout
+        my int $root = gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), 0);
+        gtk4::widget_set_vexpand($stack, 1);
+        gtk4::box_append($root, $stack);
+        gtk4::box_append($root, $status);
+
+        gtk4::window_set_child($win, $root);
+        gtk4::window_present($win);
+    });
+
+    my int $status = gtk4::application_run($app);
+    gtk4::object_unref($app);
+    return $status;
+}

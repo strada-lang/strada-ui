@@ -1,0 +1,178 @@
+use lib ".";
+use lib "..";
+use libui;
+
+func main() int {
+    libui::init_or_die();
+
+    # Application menu bar (must be created before windows with has_menubar = 1)
+    my int $file_menu = libui::new_menu("File");
+    my int $mi_open = libui::menu_append_item($file_menu, "Open...");
+    my int $mi_save = libui::menu_append_item($file_menu, "Save...");
+    libui::menu_append_separator($file_menu);
+    libui::menu_append_quit_item($file_menu);
+
+    my int $help_menu = libui::new_menu("Help");
+    my int $mi_about = libui::menu_append_about_item($help_menu);
+
+    my int $win = libui::new_window("Strada libui-ng Widget Gallery", 640, 480, 1);
+    libui::window_set_margined($win, 1);
+
+    libui::window_on_closing($win, func (int $w) int {
+        libui::quit();
+        return 1;
+    });
+
+    libui::on_should_quit(func () int {
+        libui::control_destroy($win);
+        return 1;
+    });
+
+    libui::menu_item_on_clicked($mi_open, func (int $item, int $w) void {
+        my scalar $path = libui::open_file($w);
+        if (defined($path)) {
+            libui::msg_box($w, "File Selected", $path);
+        }
+    });
+
+    libui::menu_item_on_clicked($mi_save, func (int $item, int $w) void {
+        my scalar $path = libui::save_file($w);
+        if (defined($path)) {
+            libui::msg_box($w, "Save Path", $path);
+        }
+    });
+
+    libui::menu_item_on_clicked($mi_about, func (int $item, int $w) void {
+        libui::msg_box($w, "About Strada libui-ng", "Native cross-platform GUI bindings for Strada.");
+    });
+
+    my int $tab = libui::new_tab();
+
+    # --- Tab 1: Basic Controls & Form ---
+    my int $page1 = libui::new_vertical_box();
+    libui::box_set_padded($page1, 1);
+
+    my int $grp_inputs = libui::new_group("Text & Choices");
+    libui::group_set_margined($grp_inputs, 1);
+    my int $form = libui::new_form();
+    libui::form_set_padded($form, 1);
+
+    my int $entry = libui::new_entry();
+    libui::entry_set_text($entry, "Strada");
+    my int $pw = libui::new_password_entry();
+    my int $search = libui::new_search_entry();
+    my int $combo = libui::new_combobox();
+    libui::combobox_append($combo, "macOS (Cocoa)");
+    libui::combobox_append($combo, "Linux (GTK 3)");
+    libui::combobox_append($combo, "Windows (Win32)");
+    libui::combobox_set_selected($combo, 0);
+
+    my int $status_lbl = libui::new_label("Ready.");
+
+    libui::entry_on_changed($entry, func (int $e) void {
+        libui::label_set_text($status_lbl, "Entry changed: " . libui::entry_text($e));
+    });
+    libui::combobox_on_selected($combo, func (int $c) void {
+        libui::label_set_text($status_lbl, "Selected backend index: " . libui::combobox_selected($c));
+    });
+
+    libui::form_append($form, "Name:", $entry, 0);
+    libui::form_append($form, "Password:", $pw, 0);
+    libui::form_append($form, "Search:", $search, 0);
+    libui::form_append($form, "Platform:", $combo, 0);
+    libui::group_set_child($grp_inputs, $form);
+
+    my int $chk = libui::new_checkbox("Enable feature");
+    libui::checkbox_on_toggled($chk, func (int $c) void {
+        my str $st = libui::checkbox_checked($c) ? "ON" : "OFF";
+        libui::label_set_text($status_lbl, "Checkbox toggled: " . $st);
+    });
+
+    my int $radio = libui::new_radio_buttons();
+    libui::radio_buttons_append($radio, "Option A");
+    libui::radio_buttons_append($radio, "Option B");
+    libui::radio_buttons_append($radio, "Option C");
+    libui::radio_buttons_set_selected($radio, 0);
+    libui::radio_buttons_on_selected($radio, func (int $r) void {
+        libui::label_set_text($status_lbl, "Radio index: " . libui::radio_buttons_selected($r));
+    });
+
+    libui::box_append($page1, $grp_inputs, 0);
+    libui::box_append($page1, $chk, 0);
+    libui::box_append($page1, $radio, 0);
+    libui::box_append($page1, libui::new_horizontal_separator(), 0);
+    libui::box_append($page1, $status_lbl, 0);
+
+    libui::tab_append($tab, "Controls", $page1);
+    libui::tab_set_margined($tab, 0, 1);
+
+    # --- Tab 2: Numbers & Pickers ---
+    my int $page2 = libui::new_vertical_box();
+    libui::box_set_padded($page2, 1);
+
+    my int $spin = libui::new_spinbox(0, 100);
+    my int $slider = libui::new_slider(0, 100);
+    my int $pbar = libui::new_progress_bar();
+    libui::spinbox_set_value($spin, 42);
+    libui::slider_set_value($slider, 42);
+    libui::progress_bar_set_value($pbar, 42);
+
+    libui::spinbox_on_changed($spin, func (int $s) void {
+        my int $v = libui::spinbox_value($s);
+        libui::slider_set_value($slider, $v);
+        libui::progress_bar_set_value($pbar, $v);
+    });
+    libui::slider_on_changed($slider, func (int $s) void {
+        my int $v = libui::slider_value($s);
+        libui::spinbox_set_value($spin, $v);
+        libui::progress_bar_set_value($pbar, $v);
+    });
+
+    my int $form2 = libui::new_form();
+    libui::form_set_padded($form2, 1);
+    libui::form_append($form2, "Spinbox:", $spin, 0);
+    libui::form_append($form2, "Slider:", $slider, 0);
+    libui::form_append($form2, "Progress:", $pbar, 0);
+    libui::form_append($form2, "Color:", libui::new_color_button(), 0);
+    libui::form_append($form2, "Font:", libui::new_font_button(), 0);
+    libui::form_append($form2, "Date:", libui::new_date_picker(), 0);
+
+    libui::box_append($page2, $form2, 1);
+    libui::tab_append($tab, "Numbers & Pickers", $page2);
+    libui::tab_set_margined($tab, 1, 1);
+
+    # --- Tab 3: Multiline & Dialogs ---
+    my int $page3 = libui::new_vertical_box();
+    libui::box_set_padded($page3, 1);
+
+    my int $ml = libui::new_multiline_entry();
+    libui::multiline_entry_set_text($ml, "Edit notes here...\nBuilt with Strada + libui-ng.\n");
+
+    my int $btn_row = libui::new_horizontal_box();
+    libui::box_set_padded($btn_row, 1);
+
+    my int $btn_info = libui::new_button("Show Info Dialog");
+    my int $btn_err = libui::new_button("Show Error Dialog");
+
+    libui::button_on_clicked($btn_info, func (int $b) void {
+        libui::msg_box($win, "Hello", "This is a native OS message box.");
+    });
+    libui::button_on_clicked($btn_err, func (int $b) void {
+        libui::msg_box_error($win, "Sample Error", "This is a native OS error dialog.");
+    });
+
+    libui::box_append($btn_row, $btn_info, 1);
+    libui::box_append($btn_row, $btn_err, 1);
+
+    libui::box_append($page3, $ml, 1);
+    libui::box_append($page3, $btn_row, 0);
+    libui::tab_append($tab, "Editor & Dialogs", $page3);
+    libui::tab_set_margined($tab, 2, 1);
+
+    libui::window_set_child($win, $tab);
+    libui::control_show($win);
+
+    libui::run();
+    libui::uninit();
+    return 0;
+}

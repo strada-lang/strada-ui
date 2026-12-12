@@ -1,0 +1,72 @@
+use lib ".";
+use lib "..";
+use gtk4;
+
+func main() int {
+    my int $app = gtk4::application_new("org.strada.gtk4.hello", gtk4::APP_FLAGS_NON_UNIQUE());
+
+    gtk4::application_on_activate($app, func (int $a) void {
+        gtk4::css_load_global("
+            .hero-title { font-size: 20px; font-weight: 700; }
+            .count-label { font-size: 15px; opacity: 0.85; }
+        ");
+
+        my int $win = gtk4::application_window_new($a);
+        gtk4::window_set_title($win, "Hello Strada + GTK 4");
+        gtk4::window_set_default_size($win, 420, 220);
+
+        my int $vbox = gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), 12);
+        gtk4::widget_set_margins($vbox, 24);
+        gtk4::widget_set_valign($vbox, gtk4::ALIGN_CENTER());
+
+        my int $title = gtk4::label_new("Strada + GTK " . gtk4::version_string());
+        gtk4::widget_add_css_class($title, "hero-title");
+
+        my int $entry = gtk4::entry_new();
+        gtk4::entry_set_placeholder_text($entry, "Enter your name...");
+        gtk4::entry_set_text($entry, "World");
+
+        my int $status = gtk4::label_new("Click Greet to say hello!");
+        gtk4::widget_add_css_class($status, "count-label");
+
+        my int $hbox = gtk4::box_new(gtk4::ORIENTATION_HORIZONTAL(), 8);
+        gtk4::widget_set_halign($hbox, gtk4::ALIGN_CENTER());
+
+        my int $btn_greet = gtk4::button_new_with_label("Greet");
+        gtk4::widget_add_css_class($btn_greet, "suggested-action");
+
+        my int $btn_quit = gtk4::button_new_with_label("Quit");
+
+        my hash %state = ("clicks" => 0);
+
+        my scalar $do_greet = func (int $src) void {
+            $state{"clicks"} = $state{"clicks"} + 1;
+            my str $name = gtk4::entry_get_text($entry);
+            if (length($name) == 0) {
+                $name = "Strada";
+            }
+            gtk4::label_set_text($status, "Hello, " . $name . "! (clicks: " . $state{"clicks"} . ")");
+        };
+
+        gtk4::button_on_clicked($btn_greet, $do_greet);
+        gtk4::entry_on_activate($entry, $do_greet);
+        gtk4::button_on_clicked($btn_quit, func (int $b) void {
+            gtk4::window_close($win);
+        });
+
+        gtk4::box_append($hbox, $btn_greet);
+        gtk4::box_append($hbox, $btn_quit);
+
+        gtk4::box_append($vbox, $title);
+        gtk4::box_append($vbox, $entry);
+        gtk4::box_append($vbox, $status);
+        gtk4::box_append($vbox, $hbox);
+
+        gtk4::window_set_child($win, $vbox);
+        gtk4::window_present($win);
+    });
+
+    my int $status = gtk4::application_run($app);
+    gtk4::object_unref($app);
+    return $status;
+}

@@ -1,0 +1,2317 @@
+=head1 NAME
+
+gtk4 - Cross-platform GTK 4 GUI bindings for Strada
+
+=head1 SYNOPSIS
+
+    use lib "/path/to/strada-ui/gtk4";
+    use gtk4;
+
+    func main() int {
+        my int $app = gtk4::application_new("org.strada.hello", 0);
+
+        gtk4::application_on_activate($app, func (int $a) void {
+            my int $win = gtk4::application_window_new($a);
+            gtk4::window_set_title($win, "Hello Strada + GTK 4");
+            gtk4::window_set_default_size($win, 400, 220);
+
+            my int $vbox = gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), 12);
+            gtk4::widget_set_margins($vbox, 20);
+
+            my int $label = gtk4::label_new("Click the button!");
+            my int $btn = gtk4::button_new_with_label("Click me");
+
+            my hash %state = ("count" => 0);
+            gtk4::button_on_clicked($btn, func (int $b) void {
+                $state{"count"} = $state{"count"} + 1;
+                gtk4::label_set_text($label, "Clicked " . $state{"count"} . " times");
+            });
+
+            gtk4::box_append($vbox, $label);
+            gtk4::box_append($vbox, $btn);
+            gtk4::window_set_child($win, $vbox);
+            gtk4::window_present($win);
+        });
+
+        my int $status = gtk4::application_run($app);
+        gtk4::object_unref($app);
+        return $status;
+    }
+
+=head1 DESCRIPTION
+
+B<gtk4> provides Strada bindings to B<GTK 4>, supporting macOS (native Quartz/Cocoa
+backend via Homebrew), Linux (Wayland/X11), and Windows (MSYS2/MinGW64).
+
+All GObject signal callbacks, timers, idle handlers, and async dialogs retain
+their Strada closure with C<strada_incref> and automatically release it via
+C<GDestroyNotify> (C<strada_decref>) when the widget is destroyed or the handler
+is disconnected.
+
+Note on Strada closures: Strada captures scalar variables by value, while
+hashes and arrays are shared. Store mutable UI state in a hash
+(C<my hash %state = (...);>) or capture a scalar reference (C<my scalar $ref = \$n;>).
+
+=cut
+
+package gtk4;
+version "1.0.0";
+
+__C__ {
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wtypedef-redefinition"
+#endif
+#include <gtk/gtk.h>
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
+
+static int sgtk_is_undef(StradaValue *sv) {
+    return (sv == NULL) || (!STRADA_IS_TAGGED_INT(sv) && sv->type == STRADA_UNDEF);
+}
+
+/* GDestroyNotify for any retained Strada closure */
+static void sgtk_destroy_closure(gpointer data, GClosure *unused_closure) {
+    (void)unused_closure;
+    if (data) strada_decref((StradaValue *)data);
+}
+
+static void sgtk_destroy_notify(gpointer data) {
+    if (data) strada_decref((StradaValue *)data);
+}
+
+/* Generic void(gpointer obj, gpointer user_data) signal trampoline */
+static void sgtk_tramp_void1(gpointer obj, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)obj);
+    StradaValue *ret = strada_closure_call1_pin(cb, a0);
+    if (ret) strada_decref(ret);
+}
+
+/* Generic gboolean(gpointer obj, gpointer user_data) signal trampoline */
+static gboolean sgtk_tramp_bool1(gpointer obj, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return FALSE;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)obj);
+    StradaValue *ret = strada_closure_call1_pin(cb, a0);
+    gboolean r = (ret && strada_to_int(ret) != 0) ? TRUE : FALSE;
+    if (ret) strada_decref(ret);
+    return r;
+}
+
+/* GObject notify::* signal: void(GObject*, GParamSpec*, gpointer) */
+static void sgtk_tramp_notify(GObject *obj, GParamSpec *pspec, gpointer user_data) {
+    (void)pspec;
+    sgtk_tramp_void1(obj, user_data);
+}
+
+/* GtkSwitch state-set signal: gboolean(GtkSwitch*, gboolean state, gpointer) */
+static gboolean sgtk_tramp_switch_state(GtkSwitch *sw, gboolean state, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return FALSE;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)sw);
+    StradaValue *a1 = strada_new_int(state ? 1 : 0);
+    StradaValue *ret = strada_closure_call2_pin(cb, a0, a1);
+    gboolean r = (ret && strada_to_int(ret) != 0) ? TRUE : FALSE;
+    if (ret) strada_decref(ret);
+    return r;
+}
+
+/* GtkListBox row-selected / row-activated: void(GtkListBox*, GtkListBoxRow*, gpointer) */
+static void sgtk_tramp_listbox_row(GtkListBox *lb, GtkListBoxRow *row, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)lb);
+    StradaValue *a1 = strada_new_int((int64_t)(intptr_t)row);
+    StradaValue *ret = strada_closure_call2_pin(cb, a0, a1);
+    if (ret) strada_decref(ret);
+}
+
+/* GSimpleAction activate: void(GSimpleAction*, GVariant*, gpointer) */
+static void sgtk_tramp_action(GSimpleAction *act, GVariant *param, gpointer user_data) {
+    (void)param;
+    sgtk_tramp_void1(act, user_data);
+}
+
+/* GLib timeout / idle callback: gboolean(gpointer) */
+static gboolean sgtk_tramp_source(gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return G_SOURCE_REMOVE;
+    StradaValue *ret = strada_closure_call0_pin(cb);
+    gboolean keep = (ret && strada_to_int(ret) != 0) ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;
+    if (ret) strada_decref(ret);
+    return keep;
+}
+
+/* GtkDrawingArea draw func */
+static void sgtk_tramp_draw(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)area);
+    StradaValue *a1 = strada_new_int((int64_t)(intptr_t)cr);
+    StradaValue *a2 = strada_new_int(width);
+    StradaValue *a3 = strada_new_int(height);
+    StradaValue *ret = strada_closure_call4_pin(cb, a0, a1, a2, a3);
+    if (ret) strada_decref(ret);
+}
+
+#if GTK_CHECK_VERSION(4, 10, 0)
+/* GtkAlertDialog async callback */
+static void sgtk_alert_ready(GObject *source, GAsyncResult *res, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    GError *err = NULL;
+    int choice = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), res, &err);
+    if (err) {
+        g_error_free(err);
+        choice = -1;
+    }
+    if (cb) {
+        StradaValue *a0 = strada_new_int(choice);
+        StradaValue *ret = strada_closure_call1_pin(cb, a0);
+        if (ret) strada_decref(ret);
+        strada_decref(cb);
+    }
+}
+
+/* GtkFileDialog async callbacks */
+static void sgtk_file_open_ready(GObject *source, GAsyncResult *res, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    GError *err = NULL;
+    GFile *file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(source), res, &err);
+    StradaValue *arg = strada_new_undef();
+    if (file) {
+        char *path = g_file_get_path(file);
+        if (path) {
+            strada_decref(arg);
+            arg = strada_new_str(path);
+            g_free(path);
+        }
+        g_object_unref(file);
+    }
+    if (err) g_error_free(err);
+    if (cb) {
+        StradaValue *ret = strada_closure_call1_pin(cb, arg);
+        if (ret) strada_decref(ret);
+        strada_decref(cb);
+    }
+    strada_decref(arg);
+}
+
+static void sgtk_file_save_ready(GObject *source, GAsyncResult *res, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    GError *err = NULL;
+    GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), res, &err);
+    StradaValue *arg = strada_new_undef();
+    if (file) {
+        char *path = g_file_get_path(file);
+        if (path) {
+            strada_decref(arg);
+            arg = strada_new_str(path);
+            g_free(path);
+        }
+        g_object_unref(file);
+    }
+    if (err) g_error_free(err);
+    if (cb) {
+        StradaValue *ret = strada_closure_call1_pin(cb, arg);
+        if (ret) strada_decref(ret);
+        strada_decref(cb);
+    }
+    strada_decref(arg);
+}
+
+static void sgtk_file_folder_ready(GObject *source, GAsyncResult *res, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    GError *err = NULL;
+    GFile *file = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source), res, &err);
+    StradaValue *arg = strada_new_undef();
+    if (file) {
+        char *path = g_file_get_path(file);
+        if (path) {
+            strada_decref(arg);
+            arg = strada_new_str(path);
+            g_free(path);
+        }
+        g_object_unref(file);
+    }
+    if (err) g_error_free(err);
+    if (cb) {
+        StradaValue *ret = strada_closure_call1_pin(cb, arg);
+        if (ret) strada_decref(ret);
+        strada_decref(cb);
+    }
+    strada_decref(arg);
+}
+#endif
+}
+
+# ============================================================================
+# Constants
+# ============================================================================
+
+# GtkOrientation
+func ORIENTATION_HORIZONTAL() int { return 0; }
+func ORIENTATION_VERTICAL() int   { return 1; }
+
+# GtkAlign
+func ALIGN_FILL() int     { return 0; }
+func ALIGN_START() int    { return 1; }
+func ALIGN_END() int      { return 2; }
+func ALIGN_CENTER() int   { return 3; }
+func ALIGN_BASELINE() int { return 4; }
+
+# GtkWrapMode
+func WRAP_NONE() int      { return 0; }
+func WRAP_CHAR() int      { return 1; }
+func WRAP_WORD() int      { return 2; }
+func WRAP_WORD_CHAR() int { return 3; }
+
+# GtkPolicyType (ScrolledWindow)
+func POLICY_ALWAYS() int    { return 0; }
+func POLICY_AUTOMATIC() int { return 1; }
+func POLICY_NEVER() int     { return 2; }
+func POLICY_EXTERNAL() int  { return 3; }
+
+# GtkSelectionMode (ListBox)
+func SELECTION_NONE() int     { return 0; }
+func SELECTION_SINGLE() int   { return 1; }
+func SELECTION_BROWSE() int   { return 2; }
+func SELECTION_MULTIPLE() int { return 3; }
+
+# GtkStackTransitionType
+func STACK_TRANSITION_NONE() int        { return 0; }
+func STACK_TRANSITION_CROSSFADE() int   { return 1; }
+func STACK_TRANSITION_SLIDE_RIGHT() int { return 2; }
+func STACK_TRANSITION_SLIDE_LEFT() int  { return 3; }
+func STACK_TRANSITION_SLIDE_UP() int    { return 4; }
+func STACK_TRANSITION_SLIDE_DOWN() int  { return 5; }
+func STACK_TRANSITION_SLIDE_LEFT_RIGHT() int { return 6; }
+
+# GApplicationFlags
+func APP_FLAGS_DEFAULT() int     { return 0; }
+func APP_FLAGS_NON_UNIQUE() int  { return 32; }
+
+# ============================================================================
+# Version, Initialization & GLib Main Loop Sources
+# ============================================================================
+
+func major_version() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(gtk_get_major_version()); }
+    return $ret;
+}
+
+func minor_version() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(gtk_get_minor_version()); }
+    return $ret;
+}
+
+func micro_version() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(gtk_get_micro_version()); }
+    return $ret;
+}
+
+func version_string() str {
+    return "" . gtk4::major_version() . "." . gtk4::minor_version() . "." . gtk4::micro_version();
+}
+
+func init() void {
+    __C__ { gtk_init(); }
+}
+
+func init_check() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(gtk_init_check() ? 1 : 0); }
+    return $ret;
+}
+
+func timeout_add(int $ms, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        if (!sgtk_is_undef(cb)) {
+            strada_incref(cb);
+            guint id = g_timeout_add_full(G_PRIORITY_DEFAULT, (guint)strada_to_int(ms),
+                                          sgtk_tramp_source, cb, sgtk_destroy_notify);
+            ret = strada_new_int((int64_t)id);
+        }
+    }
+    return $ret;
+}
+
+func idle_add(scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        if (!sgtk_is_undef(cb)) {
+            strada_incref(cb);
+            guint id = g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,
+                                       sgtk_tramp_source, cb, sgtk_destroy_notify);
+            ret = strada_new_int((int64_t)id);
+        }
+    }
+    return $ret;
+}
+
+func source_remove(int $source_id) int {
+    my int $ret = 0;
+    __C__ {
+        ret = strada_new_int(g_source_remove((guint)strada_to_int(source_id)) ? 1 : 0);
+    }
+    return $ret;
+}
+
+# ============================================================================
+# GObject Signals & Reference Counting
+# ============================================================================
+
+func signal_connect(int $obj, str $signal_name, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        gpointer o = (gpointer)(intptr_t)strada_to_int(obj);
+        if (o && !sgtk_is_undef(cb)) {
+            char *sig = strada_to_str(signal_name);
+            strada_incref(cb);
+            GCallback fn = (strncmp(sig, "notify::", 8) == 0)
+                           ? G_CALLBACK(sgtk_tramp_notify)
+                           : G_CALLBACK(sgtk_tramp_void1);
+            gulong id = g_signal_connect_data(o, sig, fn, cb, sgtk_destroy_closure, (GConnectFlags)0);
+            free(sig);
+            ret = strada_new_int((int64_t)id);
+        }
+    }
+    return $ret;
+}
+
+func signal_connect_bool(int $obj, str $signal_name, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        gpointer o = (gpointer)(intptr_t)strada_to_int(obj);
+        if (o && !sgtk_is_undef(cb)) {
+            char *sig = strada_to_str(signal_name);
+            strada_incref(cb);
+            gulong id = g_signal_connect_data(o, sig, G_CALLBACK(sgtk_tramp_bool1),
+                                              cb, sgtk_destroy_closure, (GConnectFlags)0);
+            free(sig);
+            ret = strada_new_int((int64_t)id);
+        }
+    }
+    return $ret;
+}
+
+func signal_disconnect(int $obj, int $handler_id) void {
+    __C__ {
+        gpointer o = (gpointer)(intptr_t)strada_to_int(obj);
+        gulong hid = (gulong)strada_to_int(handler_id);
+        if (o && hid > 0 && g_signal_handler_is_connected(o, hid)) {
+            g_signal_handler_disconnect(o, hid);
+        }
+    }
+}
+
+func object_ref(int $obj) void {
+    __C__ {
+        gpointer o = (gpointer)(intptr_t)strada_to_int(obj);
+        if (o) g_object_ref(o);
+    }
+}
+
+func object_unref(int $obj) void {
+    __C__ {
+        gpointer o = (gpointer)(intptr_t)strada_to_int(obj);
+        if (o) g_object_unref(o);
+    }
+}
+
+# ============================================================================
+# Application (GtkApplication)
+# ============================================================================
+
+func application_new(str $app_id, int $flags) int {
+    my int $ret = 0;
+    __C__ {
+        char *id = strada_to_str(app_id);
+        const char *cid = (id && id[0] != '\0') ? id : NULL;
+        GtkApplication *app = gtk_application_new(cid, (GApplicationFlags)strada_to_int(flags));
+        free(id);
+        ret = strada_new_int((int64_t)(intptr_t)app);
+    }
+    return $ret;
+}
+
+func application_run(int $app) int {
+    my int $ret = 0;
+    __C__ {
+        GApplication *a = (GApplication *)(intptr_t)strada_to_int(app);
+        if (a) {
+            int status = g_application_run(a, 0, NULL);
+            ret = strada_new_int(status);
+        }
+    }
+    return $ret;
+}
+
+func application_quit(int $app) void {
+    __C__ {
+        GApplication *a = (GApplication *)(intptr_t)strada_to_int(app);
+        if (a) g_application_quit(a);
+    }
+}
+
+func application_on_activate(int $app, scalar $cb) int {
+    return gtk4::signal_connect($app, "activate", $cb);
+}
+
+func application_on_startup(int $app, scalar $cb) int {
+    return gtk4::signal_connect($app, "startup", $cb);
+}
+
+func application_window_new(int $app) int {
+    my int $ret = 0;
+    __C__ {
+        GtkApplication *a = (GtkApplication *)(intptr_t)strada_to_int(app);
+        if (a) {
+            GtkWidget *w = gtk_application_window_new(a);
+            ret = strada_new_int((int64_t)(intptr_t)w);
+        }
+    }
+    return $ret;
+}
+
+func application_add_action(int $app, str $name, scalar $cb) void {
+    __C__ {
+        GActionMap *am = (GActionMap *)(intptr_t)strada_to_int(app);
+        if (am) {
+            char *n = strada_to_str(name);
+            GSimpleAction *act = g_simple_action_new(n, NULL);
+            free(n);
+            if (!sgtk_is_undef(cb)) {
+                strada_incref(cb);
+                g_signal_connect_data(act, "activate", G_CALLBACK(sgtk_tramp_action),
+                                      cb, sgtk_destroy_closure, (GConnectFlags)0);
+            }
+            g_action_map_add_action(am, G_ACTION(act));
+            g_object_unref(act);
+        }
+    }
+}
+
+func application_set_accels_for_action(int $app, str $action_name, str $accel) void {
+    __C__ {
+        GtkApplication *a = (GtkApplication *)(intptr_t)strada_to_int(app);
+        if (a) {
+            char *an = strada_to_str(action_name);
+            char *ac = strada_to_str(accel);
+            const char *accels[2] = { ac, NULL };
+            gtk_application_set_accels_for_action(a, an, accels);
+            free(an);
+            free(ac);
+        }
+    }
+}
+
+# ============================================================================
+# Window (GtkWindow)
+# ============================================================================
+
+func window_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_window_new()); }
+    return $ret;
+}
+
+func window_set_title(int $w, str $title) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            char *t = strada_to_str(title);
+            gtk_window_set_title(win, t);
+            free(t);
+        }
+    }
+}
+
+func window_get_title(int $w) str {
+    my str $res = "";
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            const char *t = gtk_window_get_title(win);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func window_set_default_size(int $w, int $width, int $height) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) gtk_window_set_default_size(win, (int)strada_to_int(width), (int)strada_to_int(height));
+    }
+}
+
+func window_get_default_size(int $w) scalar {
+    my scalar $res = undef;
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+            int width = 0, height = 0;
+            gtk_window_get_default_size(win, &width, &height);
+            StradaValue *hv = strada_new_hash();
+            strada_hash_set_take(hv->value.hv, "width", strada_new_int(width));
+            strada_hash_set_take(hv->value.hv, "height", strada_new_int(height));
+            strada_decref(res);
+            res = strada_ref_create_take(hv);
+        }
+    }
+    return $res;
+}
+
+func window_set_resizable(int $w, int $resizable) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) gtk_window_set_resizable(win, strada_to_int(resizable) ? TRUE : FALSE);
+    }
+}
+
+func window_get_resizable(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) ret = strada_new_int(gtk_window_get_resizable(win) ? 1 : 0);
+    }
+    return $ret;
+}
+
+func window_set_modal(int $w, int $modal) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) gtk_window_set_modal(win, strada_to_int(modal) ? TRUE : FALSE);
+    }
+}
+
+func window_set_transient_for(int $w, int $parent) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        GtkWindow *par = (GtkWindow *)(intptr_t)strada_to_int(parent);
+        if (win) gtk_window_set_transient_for(win, par);
+    }
+}
+
+func window_set_child(int $w, int $child) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (win) gtk_window_set_child(win, c);
+    }
+}
+
+func window_set_titlebar(int $w, int $titlebar) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        GtkWidget *tb = (GtkWidget *)(intptr_t)strada_to_int(titlebar);
+        if (win) gtk_window_set_titlebar(win, tb);
+    }
+}
+
+func window_present(int $w) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) gtk_window_present(win);
+    }
+}
+
+func window_close(int $w) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) gtk_window_close(win);
+    }
+}
+
+func window_destroy(int $w) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) gtk_window_destroy(win);
+    }
+}
+
+func window_maximize(int $w) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) gtk_window_maximize(win);
+    }
+}
+
+func window_unmaximize(int $w) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) gtk_window_unmaximize(win);
+    }
+}
+
+func window_fullscreen(int $w) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) gtk_window_fullscreen(win);
+    }
+}
+
+func window_unfullscreen(int $w) void {
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) gtk_window_unfullscreen(win);
+    }
+}
+
+func window_on_close_request(int $w, scalar $cb) int {
+    return gtk4::signal_connect_bool($w, "close-request", $cb);
+}
+
+# ============================================================================
+# Base Widget (GtkWidget) & CSS Styling
+# ============================================================================
+
+func widget_set_visible(int $w, int $vis) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_visible(wd, strada_to_int(vis) ? TRUE : FALSE);
+    }
+}
+
+func widget_get_visible(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) ret = strada_new_int(gtk_widget_get_visible(wd) ? 1 : 0);
+    }
+    return $ret;
+}
+
+func widget_set_sensitive(int $w, int $sens) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_sensitive(wd, strada_to_int(sens) ? TRUE : FALSE);
+    }
+}
+
+func widget_get_sensitive(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) ret = strada_new_int(gtk_widget_get_sensitive(wd) ? 1 : 0);
+    }
+    return $ret;
+}
+
+func widget_set_size_request(int $w, int $width, int $height) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_size_request(wd, (int)strada_to_int(width), (int)strada_to_int(height));
+    }
+}
+
+func widget_set_margin_top(int $w, int $m) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_margin_top(wd, (int)strada_to_int(m));
+    }
+}
+
+func widget_set_margin_bottom(int $w, int $m) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_margin_bottom(wd, (int)strada_to_int(m));
+    }
+}
+
+func widget_set_margin_start(int $w, int $m) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_margin_start(wd, (int)strada_to_int(m));
+    }
+}
+
+func widget_set_margin_end(int $w, int $m) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_margin_end(wd, (int)strada_to_int(m));
+    }
+}
+
+func widget_set_margins(int $w, int $m) void {
+    gtk4::widget_set_margin_top($w, $m);
+    gtk4::widget_set_margin_bottom($w, $m);
+    gtk4::widget_set_margin_start($w, $m);
+    gtk4::widget_set_margin_end($w, $m);
+}
+
+func widget_set_hexpand(int $w, int $v) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_hexpand(wd, strada_to_int(v) ? TRUE : FALSE);
+    }
+}
+
+func widget_set_vexpand(int $w, int $v) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_vexpand(wd, strada_to_int(v) ? TRUE : FALSE);
+    }
+}
+
+func widget_set_halign(int $w, int $align) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_halign(wd, (GtkAlign)strada_to_int(align));
+    }
+}
+
+func widget_set_valign(int $w, int $align) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_set_valign(wd, (GtkAlign)strada_to_int(align));
+    }
+}
+
+func widget_set_tooltip_text(int $w, str $tip) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) {
+            char *t = strada_to_str(tip);
+            gtk_widget_set_tooltip_text(wd, t);
+            free(t);
+        }
+    }
+}
+
+func widget_add_css_class(int $w, str $cls) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) {
+            char *c = strada_to_str(cls);
+            gtk_widget_add_css_class(wd, c);
+            free(c);
+        }
+    }
+}
+
+func widget_remove_css_class(int $w, str $cls) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) {
+            char *c = strada_to_str(cls);
+            gtk_widget_remove_css_class(wd, c);
+            free(c);
+        }
+    }
+}
+
+func widget_has_css_class(int $w, str $cls) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) {
+            char *c = strada_to_str(cls);
+            ret = strada_new_int(gtk_widget_has_css_class(wd, c) ? 1 : 0);
+            free(c);
+        }
+    }
+    return $ret;
+}
+
+func widget_set_name(int $w, str $name) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) {
+            char *n = strada_to_str(name);
+            gtk_widget_set_name(wd, n);
+            free(n);
+        }
+    }
+}
+
+func widget_queue_draw(int $w) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_queue_draw(wd);
+    }
+}
+
+func widget_grab_focus(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) ret = strada_new_int(gtk_widget_grab_focus(wd) ? 1 : 0);
+    }
+    return $ret;
+}
+
+func widget_unparent(int $w) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd) gtk_widget_unparent(wd);
+    }
+}
+
+func css_load_global(str $css) int {
+    my int $ret = 0;
+    __C__ {
+        GdkDisplay *display = gdk_display_get_default();
+        if (display) {
+            GtkCssProvider *provider = gtk_css_provider_new();
+            char *s = strada_to_str(css);
+#if GTK_CHECK_VERSION(4, 12, 0)
+            gtk_css_provider_load_from_string(provider, s);
+#else
+            gtk_css_provider_load_from_data(provider, s, -1);
+#endif
+            free(s);
+            gtk_style_context_add_provider_for_display(display,
+                GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+            g_object_unref(provider);
+            ret = strada_new_int(1);
+        }
+    }
+    return $ret;
+}
+
+func css_load_file_global(str $path) int {
+    my int $ret = 0;
+    __C__ {
+        GdkDisplay *display = gdk_display_get_default();
+        if (display) {
+            GtkCssProvider *provider = gtk_css_provider_new();
+            char *p = strada_to_str(path);
+            gtk_css_provider_load_from_path(provider, p);
+            free(p);
+            gtk_style_context_add_provider_for_display(display,
+                GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+            g_object_unref(provider);
+            ret = strada_new_int(1);
+        }
+    }
+    return $ret;
+}
+
+# ============================================================================
+# Containers: Box, Grid, HeaderBar, Frame, Notebook, Stack, Paned, ScrolledWindow, ListBox
+# ============================================================================
+
+func box_new(int $orientation, int $spacing) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *b = gtk_box_new((GtkOrientation)strada_to_int(orientation), (int)strada_to_int(spacing));
+        ret = strada_new_int((int64_t)(intptr_t)b);
+    }
+    return $ret;
+}
+
+func box_append(int $b, int $child) void {
+    __C__ {
+        GtkBox *box = (GtkBox *)(intptr_t)strada_to_int(b);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (box && c) gtk_box_append(box, c);
+    }
+}
+
+func box_prepend(int $b, int $child) void {
+    __C__ {
+        GtkBox *box = (GtkBox *)(intptr_t)strada_to_int(b);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (box && c) gtk_box_prepend(box, c);
+    }
+}
+
+func box_remove(int $b, int $child) void {
+    __C__ {
+        GtkBox *box = (GtkBox *)(intptr_t)strada_to_int(b);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (box && c) gtk_box_remove(box, c);
+    }
+}
+
+func box_set_spacing(int $b, int $spacing) void {
+    __C__ {
+        GtkBox *box = (GtkBox *)(intptr_t)strada_to_int(b);
+        if (box) gtk_box_set_spacing(box, (int)strada_to_int(spacing));
+    }
+}
+
+func box_set_homogeneous(int $b, int $h) void {
+    __C__ {
+        GtkBox *box = (GtkBox *)(intptr_t)strada_to_int(b);
+        if (box) gtk_box_set_homogeneous(box, strada_to_int(h) ? TRUE : FALSE);
+    }
+}
+
+func grid_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_grid_new()); }
+    return $ret;
+}
+
+func grid_attach(int $g, int $child, int $col, int $row, int $width, int $height) void {
+    __C__ {
+        GtkGrid *grid = (GtkGrid *)(intptr_t)strada_to_int(g);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (grid && c) {
+            gtk_grid_attach(grid, c, (int)strada_to_int(col), (int)strada_to_int(row),
+                            (int)strada_to_int(width), (int)strada_to_int(height));
+        }
+    }
+}
+
+func grid_remove(int $g, int $child) void {
+    __C__ {
+        GtkGrid *grid = (GtkGrid *)(intptr_t)strada_to_int(g);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (grid && c) gtk_grid_remove(grid, c);
+    }
+}
+
+func grid_set_row_spacing(int $g, int $sp) void {
+    __C__ {
+        GtkGrid *grid = (GtkGrid *)(intptr_t)strada_to_int(g);
+        if (grid) gtk_grid_set_row_spacing(grid, (guint)strada_to_int(sp));
+    }
+}
+
+func grid_set_column_spacing(int $g, int $sp) void {
+    __C__ {
+        GtkGrid *grid = (GtkGrid *)(intptr_t)strada_to_int(g);
+        if (grid) gtk_grid_set_column_spacing(grid, (guint)strada_to_int(sp));
+    }
+}
+
+func grid_set_row_homogeneous(int $g, int $h) void {
+    __C__ {
+        GtkGrid *grid = (GtkGrid *)(intptr_t)strada_to_int(g);
+        if (grid) gtk_grid_set_row_homogeneous(grid, strada_to_int(h) ? TRUE : FALSE);
+    }
+}
+
+func grid_set_column_homogeneous(int $g, int $h) void {
+    __C__ {
+        GtkGrid *grid = (GtkGrid *)(intptr_t)strada_to_int(g);
+        if (grid) gtk_grid_set_column_homogeneous(grid, strada_to_int(h) ? TRUE : FALSE);
+    }
+}
+
+func header_bar_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_header_bar_new()); }
+    return $ret;
+}
+
+func header_bar_pack_start(int $hb, int $child) void {
+    __C__ {
+        GtkHeaderBar *bar = (GtkHeaderBar *)(intptr_t)strada_to_int(hb);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (bar && c) gtk_header_bar_pack_start(bar, c);
+    }
+}
+
+func header_bar_pack_end(int $hb, int $child) void {
+    __C__ {
+        GtkHeaderBar *bar = (GtkHeaderBar *)(intptr_t)strada_to_int(hb);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (bar && c) gtk_header_bar_pack_end(bar, c);
+    }
+}
+
+func header_bar_set_title_widget(int $hb, int $w) void {
+    __C__ {
+        GtkHeaderBar *bar = (GtkHeaderBar *)(intptr_t)strada_to_int(hb);
+        GtkWidget *tw = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (bar) gtk_header_bar_set_title_widget(bar, tw);
+    }
+}
+
+func header_bar_set_show_title_buttons(int $hb, int $show) void {
+    __C__ {
+        GtkHeaderBar *bar = (GtkHeaderBar *)(intptr_t)strada_to_int(hb);
+        if (bar) gtk_header_bar_set_show_title_buttons(bar, strada_to_int(show) ? TRUE : FALSE);
+    }
+}
+
+func frame_new(str $label) int {
+    my int $ret = 0;
+    __C__ {
+        char *l = strada_to_str(label);
+        GtkWidget *f = gtk_frame_new((l && l[0] != '\0') ? l : NULL);
+        free(l);
+        ret = strada_new_int((int64_t)(intptr_t)f);
+    }
+    return $ret;
+}
+
+func frame_set_label(int $f, str $label) void {
+    __C__ {
+        GtkFrame *fr = (GtkFrame *)(intptr_t)strada_to_int(f);
+        if (fr) {
+            char *l = strada_to_str(label);
+            gtk_frame_set_label(fr, (l && l[0] != '\0') ? l : NULL);
+            free(l);
+        }
+    }
+}
+
+func frame_set_child(int $f, int $child) void {
+    __C__ {
+        GtkFrame *fr = (GtkFrame *)(intptr_t)strada_to_int(f);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (fr) gtk_frame_set_child(fr, c);
+    }
+}
+
+func notebook_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_notebook_new()); }
+    return $ret;
+}
+
+func notebook_append_page(int $nb, int $child, int $tab_label) int {
+    my int $ret = -1;
+    __C__ {
+        GtkNotebook *n = (GtkNotebook *)(intptr_t)strada_to_int(nb);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        GtkWidget *tl = (GtkWidget *)(intptr_t)strada_to_int(tab_label);
+        if (n && c) ret = strada_new_int(gtk_notebook_append_page(n, c, tl));
+    }
+    return $ret;
+}
+
+func notebook_append_page_text(int $nb, int $child, str $title) int {
+    my int $lbl = gtk4::label_new($title);
+    return gtk4::notebook_append_page($nb, $child, $lbl);
+}
+
+func notebook_get_current_page(int $nb) int {
+    my int $ret = -1;
+    __C__ {
+        GtkNotebook *n = (GtkNotebook *)(intptr_t)strada_to_int(nb);
+        if (n) ret = strada_new_int(gtk_notebook_get_current_page(n));
+    }
+    return $ret;
+}
+
+func notebook_set_current_page(int $nb, int $page) void {
+    __C__ {
+        GtkNotebook *n = (GtkNotebook *)(intptr_t)strada_to_int(nb);
+        if (n) gtk_notebook_set_current_page(n, (int)strada_to_int(page));
+    }
+}
+
+func notebook_get_n_pages(int $nb) int {
+    my int $ret = 0;
+    __C__ {
+        GtkNotebook *n = (GtkNotebook *)(intptr_t)strada_to_int(nb);
+        if (n) ret = strada_new_int(gtk_notebook_get_n_pages(n));
+    }
+    return $ret;
+}
+
+func stack_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_stack_new()); }
+    return $ret;
+}
+
+func stack_add_titled(int $s, int $child, str $name, str $title) void {
+    __C__ {
+        GtkStack *st = (GtkStack *)(intptr_t)strada_to_int(s);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (st && c) {
+            char *n = strada_to_str(name);
+            char *t = strada_to_str(title);
+            gtk_stack_add_titled(st, c, n, t);
+            free(n);
+            free(t);
+        }
+    }
+}
+
+func stack_set_visible_child_name(int $s, str $name) void {
+    __C__ {
+        GtkStack *st = (GtkStack *)(intptr_t)strada_to_int(s);
+        if (st) {
+            char *n = strada_to_str(name);
+            gtk_stack_set_visible_child_name(st, n);
+            free(n);
+        }
+    }
+}
+
+func stack_get_visible_child_name(int $s) str {
+    my str $res = "";
+    __C__ {
+        GtkStack *st = (GtkStack *)(intptr_t)strada_to_int(s);
+        if (st) {
+            const char *n = gtk_stack_get_visible_child_name(st);
+            if (n) {
+                strada_decref(res);
+                res = strada_new_str(n);
+            }
+        }
+    }
+    return $res;
+}
+
+func stack_set_transition_type(int $s, int $type) void {
+    __C__ {
+        GtkStack *st = (GtkStack *)(intptr_t)strada_to_int(s);
+        if (st) gtk_stack_set_transition_type(st, (GtkStackTransitionType)strada_to_int(type));
+    }
+}
+
+func stack_switcher_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_stack_switcher_new()); }
+    return $ret;
+}
+
+func stack_switcher_set_stack(int $sw, int $s) void {
+    __C__ {
+        GtkStackSwitcher *w = (GtkStackSwitcher *)(intptr_t)strada_to_int(sw);
+        GtkStack *st = (GtkStack *)(intptr_t)strada_to_int(s);
+        if (w) gtk_stack_switcher_set_stack(w, st);
+    }
+}
+
+func paned_new(int $orientation) int {
+    my int $ret = 0;
+    __C__ {
+        ret = strada_new_int((int64_t)(intptr_t)gtk_paned_new((GtkOrientation)strada_to_int(orientation)));
+    }
+    return $ret;
+}
+
+func paned_set_start_child(int $p, int $child) void {
+    __C__ {
+        GtkPaned *pn = (GtkPaned *)(intptr_t)strada_to_int(p);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (pn) gtk_paned_set_start_child(pn, c);
+    }
+}
+
+func paned_set_end_child(int $p, int $child) void {
+    __C__ {
+        GtkPaned *pn = (GtkPaned *)(intptr_t)strada_to_int(p);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (pn) gtk_paned_set_end_child(pn, c);
+    }
+}
+
+func paned_set_position(int $p, int $pos) void {
+    __C__ {
+        GtkPaned *pn = (GtkPaned *)(intptr_t)strada_to_int(p);
+        if (pn) gtk_paned_set_position(pn, (int)strada_to_int(pos));
+    }
+}
+
+func scrolled_window_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_scrolled_window_new()); }
+    return $ret;
+}
+
+func scrolled_window_set_child(int $sw, int $child) void {
+    __C__ {
+        GtkScrolledWindow *w = (GtkScrolledWindow *)(intptr_t)strada_to_int(sw);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (w) gtk_scrolled_window_set_child(w, c);
+    }
+}
+
+func scrolled_window_set_min_content_width(int $sw, int $width) void {
+    __C__ {
+        GtkScrolledWindow *w = (GtkScrolledWindow *)(intptr_t)strada_to_int(sw);
+        if (w) gtk_scrolled_window_set_min_content_width(w, (int)strada_to_int(width));
+    }
+}
+
+func scrolled_window_set_min_content_height(int $sw, int $height) void {
+    __C__ {
+        GtkScrolledWindow *w = (GtkScrolledWindow *)(intptr_t)strada_to_int(sw);
+        if (w) gtk_scrolled_window_set_min_content_height(w, (int)strada_to_int(height));
+    }
+}
+
+func scrolled_window_set_policy(int $sw, int $hpolicy, int $vpolicy) void {
+    __C__ {
+        GtkScrolledWindow *w = (GtkScrolledWindow *)(intptr_t)strada_to_int(sw);
+        if (w) gtk_scrolled_window_set_policy(w, (GtkPolicyType)strada_to_int(hpolicy),
+                                              (GtkPolicyType)strada_to_int(vpolicy));
+    }
+}
+
+func list_box_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_list_box_new()); }
+    return $ret;
+}
+
+func list_box_append(int $lb, int $child) void {
+    __C__ {
+        GtkListBox *l = (GtkListBox *)(intptr_t)strada_to_int(lb);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (l && c) gtk_list_box_append(l, c);
+    }
+}
+
+func list_box_prepend(int $lb, int $child) void {
+    __C__ {
+        GtkListBox *l = (GtkListBox *)(intptr_t)strada_to_int(lb);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (l && c) gtk_list_box_prepend(l, c);
+    }
+}
+
+func list_box_remove(int $lb, int $child) void {
+    __C__ {
+        GtkListBox *l = (GtkListBox *)(intptr_t)strada_to_int(lb);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (l && c) gtk_list_box_remove(l, c);
+    }
+}
+
+func list_box_remove_all(int $lb) void {
+    __C__ {
+        GtkListBox *l = (GtkListBox *)(intptr_t)strada_to_int(lb);
+        if (l) {
+#if GTK_CHECK_VERSION(4, 12, 0)
+            gtk_list_box_remove_all(l);
+#else
+            GtkWidget *child;
+            while ((child = gtk_widget_get_first_child(GTK_WIDGET(l))) != NULL) {
+                gtk_list_box_remove(l, child);
+            }
+#endif
+        }
+    }
+}
+
+func list_box_set_selection_mode(int $lb, int $mode) void {
+    __C__ {
+        GtkListBox *l = (GtkListBox *)(intptr_t)strada_to_int(lb);
+        if (l) gtk_list_box_set_selection_mode(l, (GtkSelectionMode)strada_to_int(mode));
+    }
+}
+
+func list_box_get_selected_row(int $lb) int {
+    my int $ret = 0;
+    __C__ {
+        GtkListBox *l = (GtkListBox *)(intptr_t)strada_to_int(lb);
+        if (l) ret = strada_new_int((int64_t)(intptr_t)gtk_list_box_get_selected_row(l));
+    }
+    return $ret;
+}
+
+func list_box_row_get_index(int $row) int {
+    my int $ret = -1;
+    __C__ {
+        GtkListBoxRow *r = (GtkListBoxRow *)(intptr_t)strada_to_int(row);
+        if (r) ret = strada_new_int(gtk_list_box_row_get_index(r));
+    }
+    return $ret;
+}
+
+func list_box_on_row_selected(int $lb, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        gpointer l = (gpointer)(intptr_t)strada_to_int(lb);
+        if (l && !sgtk_is_undef(cb)) {
+            strada_incref(cb);
+            gulong id = g_signal_connect_data(l, "row-selected", G_CALLBACK(sgtk_tramp_listbox_row),
+                                              cb, sgtk_destroy_closure, (GConnectFlags)0);
+            ret = strada_new_int((int64_t)id);
+        }
+    }
+    return $ret;
+}
+
+func separator_new(int $orientation) int {
+    my int $ret = 0;
+    __C__ {
+        ret = strada_new_int((int64_t)(intptr_t)gtk_separator_new((GtkOrientation)strada_to_int(orientation)));
+    }
+    return $ret;
+}
+
+# ============================================================================
+# Widgets: Label, Buttons, Switch, Entries, TextView, Spin, Scale, Progress, DropDown
+# ============================================================================
+
+func label_new(str $text) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(text);
+        GtkWidget *l = gtk_label_new(t);
+        free(t);
+        ret = strada_new_int((int64_t)(intptr_t)l);
+    }
+    return $ret;
+}
+
+func label_set_text(int $l, str $text) void {
+    __C__ {
+        GtkLabel *lbl = (GtkLabel *)(intptr_t)strada_to_int(l);
+        if (lbl) {
+            char *t = strada_to_str(text);
+            gtk_label_set_text(lbl, t);
+            free(t);
+        }
+    }
+}
+
+func label_get_text(int $l) str {
+    my str $res = "";
+    __C__ {
+        GtkLabel *lbl = (GtkLabel *)(intptr_t)strada_to_int(l);
+        if (lbl) {
+            const char *t = gtk_label_get_text(lbl);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func label_set_markup(int $l, str $markup) void {
+    __C__ {
+        GtkLabel *lbl = (GtkLabel *)(intptr_t)strada_to_int(l);
+        if (lbl) {
+            char *m = strada_to_str(markup);
+            gtk_label_set_markup(lbl, m);
+            free(m);
+        }
+    }
+}
+
+func label_set_wrap(int $l, int $wrap) void {
+    __C__ {
+        GtkLabel *lbl = (GtkLabel *)(intptr_t)strada_to_int(l);
+        if (lbl) gtk_label_set_wrap(lbl, strada_to_int(wrap) ? TRUE : FALSE);
+    }
+}
+
+func label_set_xalign(int $l, num $xalign) void {
+    __C__ {
+        GtkLabel *lbl = (GtkLabel *)(intptr_t)strada_to_int(l);
+        if (lbl) gtk_label_set_xalign(lbl, (float)strada_to_num(xalign));
+    }
+}
+
+func label_set_selectable(int $l, int $sel) void {
+    __C__ {
+        GtkLabel *lbl = (GtkLabel *)(intptr_t)strada_to_int(l);
+        if (lbl) gtk_label_set_selectable(lbl, strada_to_int(sel) ? TRUE : FALSE);
+    }
+}
+
+func button_new_with_label(str $label) int {
+    my int $ret = 0;
+    __C__ {
+        char *l = strada_to_str(label);
+        GtkWidget *b = gtk_button_new_with_label(l);
+        free(l);
+        ret = strada_new_int((int64_t)(intptr_t)b);
+    }
+    return $ret;
+}
+
+func button_new_from_icon_name(str $icon) int {
+    my int $ret = 0;
+    __C__ {
+        char *ic = strada_to_str(icon);
+        GtkWidget *b = gtk_button_new_from_icon_name(ic);
+        free(ic);
+        ret = strada_new_int((int64_t)(intptr_t)b);
+    }
+    return $ret;
+}
+
+func button_set_label(int $b, str $label) void {
+    __C__ {
+        GtkButton *btn = (GtkButton *)(intptr_t)strada_to_int(b);
+        if (btn) {
+            char *l = strada_to_str(label);
+            gtk_button_set_label(btn, l);
+            free(l);
+        }
+    }
+}
+
+func button_get_label(int $b) str {
+    my str $res = "";
+    __C__ {
+        GtkButton *btn = (GtkButton *)(intptr_t)strada_to_int(b);
+        if (btn) {
+            const char *l = gtk_button_get_label(btn);
+            if (l) {
+                strada_decref(res);
+                res = strada_new_str(l);
+            }
+        }
+    }
+    return $res;
+}
+
+func button_set_child(int $b, int $child) void {
+    __C__ {
+        GtkButton *btn = (GtkButton *)(intptr_t)strada_to_int(b);
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (btn) gtk_button_set_child(btn, c);
+    }
+}
+
+func button_on_clicked(int $b, scalar $cb) int {
+    return gtk4::signal_connect($b, "clicked", $cb);
+}
+
+func toggle_button_new_with_label(str $label) int {
+    my int $ret = 0;
+    __C__ {
+        char *l = strada_to_str(label);
+        GtkWidget *b = gtk_toggle_button_new_with_label(l);
+        free(l);
+        ret = strada_new_int((int64_t)(intptr_t)b);
+    }
+    return $ret;
+}
+
+func toggle_button_get_active(int $b) int {
+    my int $ret = 0;
+    __C__ {
+        GtkToggleButton *btn = (GtkToggleButton *)(intptr_t)strada_to_int(b);
+        if (btn) ret = strada_new_int(gtk_toggle_button_get_active(btn) ? 1 : 0);
+    }
+    return $ret;
+}
+
+func toggle_button_set_active(int $b, int $active) void {
+    __C__ {
+        GtkToggleButton *btn = (GtkToggleButton *)(intptr_t)strada_to_int(b);
+        if (btn) gtk_toggle_button_set_active(btn, strada_to_int(active) ? TRUE : FALSE);
+    }
+}
+
+func toggle_button_on_toggled(int $b, scalar $cb) int {
+    return gtk4::signal_connect($b, "toggled", $cb);
+}
+
+func check_button_new_with_label(str $label) int {
+    my int $ret = 0;
+    __C__ {
+        char *l = strada_to_str(label);
+        GtkWidget *c = gtk_check_button_new_with_label(l);
+        free(l);
+        ret = strada_new_int((int64_t)(intptr_t)c);
+    }
+    return $ret;
+}
+
+func check_button_get_active(int $c) int {
+    my int $ret = 0;
+    __C__ {
+        GtkCheckButton *chk = (GtkCheckButton *)(intptr_t)strada_to_int(c);
+        if (chk) ret = strada_new_int(gtk_check_button_get_active(chk) ? 1 : 0);
+    }
+    return $ret;
+}
+
+func check_button_set_active(int $c, int $active) void {
+    __C__ {
+        GtkCheckButton *chk = (GtkCheckButton *)(intptr_t)strada_to_int(c);
+        if (chk) gtk_check_button_set_active(chk, strada_to_int(active) ? TRUE : FALSE);
+    }
+}
+
+func check_button_set_group(int $c, int $group) void {
+    __C__ {
+        GtkCheckButton *chk = (GtkCheckButton *)(intptr_t)strada_to_int(c);
+        GtkCheckButton *grp = (GtkCheckButton *)(intptr_t)strada_to_int(group);
+        if (chk) gtk_check_button_set_group(chk, grp);
+    }
+}
+
+func check_button_on_toggled(int $c, scalar $cb) int {
+    return gtk4::signal_connect($c, "toggled", $cb);
+}
+
+func switch_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_switch_new()); }
+    return $ret;
+}
+
+func switch_get_active(int $s) int {
+    my int $ret = 0;
+    __C__ {
+        GtkSwitch *sw = (GtkSwitch *)(intptr_t)strada_to_int(s);
+        if (sw) ret = strada_new_int(gtk_switch_get_active(sw) ? 1 : 0);
+    }
+    return $ret;
+}
+
+func switch_set_active(int $s, int $active) void {
+    __C__ {
+        GtkSwitch *sw = (GtkSwitch *)(intptr_t)strada_to_int(s);
+        if (sw) gtk_switch_set_active(sw, strada_to_int(active) ? TRUE : FALSE);
+    }
+}
+
+func switch_on_state_set(int $s, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        gpointer sw = (gpointer)(intptr_t)strada_to_int(s);
+        if (sw && !sgtk_is_undef(cb)) {
+            strada_incref(cb);
+            gulong id = g_signal_connect_data(sw, "state-set", G_CALLBACK(sgtk_tramp_switch_state),
+                                              cb, sgtk_destroy_closure, (GConnectFlags)0);
+            ret = strada_new_int((int64_t)id);
+        }
+    }
+    return $ret;
+}
+
+# GtkEditable (works on Entry, PasswordEntry, SearchEntry, SpinButton)
+func editable_get_text(int $e) str {
+    my str $res = "";
+    __C__ {
+        GtkEditable *ed = (GtkEditable *)(intptr_t)strada_to_int(e);
+        if (ed) {
+            const char *t = gtk_editable_get_text(ed);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func editable_set_text(int $e, str $text) void {
+    __C__ {
+        GtkEditable *ed = (GtkEditable *)(intptr_t)strada_to_int(e);
+        if (ed) {
+            char *t = strada_to_str(text);
+            gtk_editable_set_text(ed, t);
+            free(t);
+        }
+    }
+}
+
+func editable_set_editable(int $e, int $flag) void {
+    __C__ {
+        GtkEditable *ed = (GtkEditable *)(intptr_t)strada_to_int(e);
+        if (ed) gtk_editable_set_editable(ed, strada_to_int(flag) ? TRUE : FALSE);
+    }
+}
+
+func entry_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_entry_new()); }
+    return $ret;
+}
+
+func entry_get_text(int $e) str {
+    return gtk4::editable_get_text($e);
+}
+
+func entry_set_text(int $e, str $text) void {
+    gtk4::editable_set_text($e, $text);
+}
+
+func entry_set_placeholder_text(int $e, str $ph) void {
+    __C__ {
+        GtkEntry *ent = (GtkEntry *)(intptr_t)strada_to_int(e);
+        if (ent) {
+            char *p = strada_to_str(ph);
+            gtk_entry_set_placeholder_text(ent, p);
+            free(p);
+        }
+    }
+}
+
+func entry_on_changed(int $e, scalar $cb) int {
+    return gtk4::signal_connect($e, "changed", $cb);
+}
+
+func entry_on_activate(int $e, scalar $cb) int {
+    return gtk4::signal_connect($e, "activate", $cb);
+}
+
+func password_entry_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_password_entry_new()); }
+    return $ret;
+}
+
+func password_entry_set_show_peek_icon(int $e, int $show) void {
+    __C__ {
+        GtkPasswordEntry *pe = (GtkPasswordEntry *)(intptr_t)strada_to_int(e);
+        if (pe) gtk_password_entry_set_show_peek_icon(pe, strada_to_int(show) ? TRUE : FALSE);
+    }
+}
+
+func search_entry_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_search_entry_new()); }
+    return $ret;
+}
+
+func search_entry_on_search_changed(int $e, scalar $cb) int {
+    return gtk4::signal_connect($e, "search-changed", $cb);
+}
+
+func text_view_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_text_view_new()); }
+    return $ret;
+}
+
+func text_view_set_text(int $tv, str $text) void {
+    __C__ {
+        GtkTextView *view = (GtkTextView *)(intptr_t)strada_to_int(tv);
+        if (view) {
+            GtkTextBuffer *buf = gtk_text_view_get_buffer(view);
+            char *t = strada_to_str(text);
+            gtk_text_buffer_set_text(buf, t, -1);
+            free(t);
+        }
+    }
+}
+
+func text_view_get_text(int $tv) str {
+    my str $res = "";
+    __C__ {
+        GtkTextView *view = (GtkTextView *)(intptr_t)strada_to_int(tv);
+        if (view) {
+            GtkTextBuffer *buf = gtk_text_view_get_buffer(view);
+            GtkTextIter start, end;
+            gtk_text_buffer_get_bounds(buf, &start, &end);
+            char *t = gtk_text_buffer_get_text(buf, &start, &end, FALSE);
+            if (t) {
+                strada_decref(res);
+                res = strada_new_str(t);
+                g_free(t);
+            }
+        }
+    }
+    return $res;
+}
+
+func text_view_set_editable(int $tv, int $ed) void {
+    __C__ {
+        GtkTextView *view = (GtkTextView *)(intptr_t)strada_to_int(tv);
+        if (view) gtk_text_view_set_editable(view, strada_to_int(ed) ? TRUE : FALSE);
+    }
+}
+
+func text_view_set_wrap_mode(int $tv, int $mode) void {
+    __C__ {
+        GtkTextView *view = (GtkTextView *)(intptr_t)strada_to_int(tv);
+        if (view) gtk_text_view_set_wrap_mode(view, (GtkWrapMode)strada_to_int(mode));
+    }
+}
+
+func text_view_set_monospace(int $tv, int $mono) void {
+    __C__ {
+        GtkTextView *view = (GtkTextView *)(intptr_t)strada_to_int(tv);
+        if (view) gtk_text_view_set_monospace(view, strada_to_int(mono) ? TRUE : FALSE);
+    }
+}
+
+func text_view_on_changed(int $tv, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        GtkTextView *view = (GtkTextView *)(intptr_t)strada_to_int(tv);
+        if (view && !sgtk_is_undef(cb)) {
+            GtkTextBuffer *buf = gtk_text_view_get_buffer(view);
+            strada_incref(cb);
+            gulong id = g_signal_connect_data(buf, "changed", G_CALLBACK(sgtk_tramp_void1),
+                                              cb, sgtk_destroy_closure, (GConnectFlags)0);
+            ret = strada_new_int((int64_t)id);
+        }
+    }
+    return $ret;
+}
+
+func spin_button_new_with_range(num $min, num $max, num $step) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *s = gtk_spin_button_new_with_range(strada_to_num(min),
+                                                      strada_to_num(max),
+                                                      strada_to_num(step));
+        ret = strada_new_int((int64_t)(intptr_t)s);
+    }
+    return $ret;
+}
+
+func spin_button_get_value(int $s) num {
+    my num $ret = 0.0;
+    __C__ {
+        GtkSpinButton *sp = (GtkSpinButton *)(intptr_t)strada_to_int(s);
+        if (sp) {
+            strada_decref(ret);
+            ret = strada_new_num(gtk_spin_button_get_value(sp));
+        }
+    }
+    return $ret;
+}
+
+func spin_button_get_value_as_int(int $s) int {
+    my int $ret = 0;
+    __C__ {
+        GtkSpinButton *sp = (GtkSpinButton *)(intptr_t)strada_to_int(s);
+        if (sp) ret = strada_new_int(gtk_spin_button_get_value_as_int(sp));
+    }
+    return $ret;
+}
+
+func spin_button_set_value(int $s, num $val) void {
+    __C__ {
+        GtkSpinButton *sp = (GtkSpinButton *)(intptr_t)strada_to_int(s);
+        if (sp) gtk_spin_button_set_value(sp, strada_to_num(val));
+    }
+}
+
+func spin_button_set_digits(int $s, int $digits) void {
+    __C__ {
+        GtkSpinButton *sp = (GtkSpinButton *)(intptr_t)strada_to_int(s);
+        if (sp) gtk_spin_button_set_digits(sp, (guint)strada_to_int(digits));
+    }
+}
+
+func spin_button_on_value_changed(int $s, scalar $cb) int {
+    return gtk4::signal_connect($s, "value-changed", $cb);
+}
+
+func scale_new_with_range(int $orientation, num $min, num $max, num $step) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *sc = gtk_scale_new_with_range((GtkOrientation)strada_to_int(orientation),
+                                                 strada_to_num(min),
+                                                 strada_to_num(max),
+                                                 strada_to_num(step));
+        ret = strada_new_int((int64_t)(intptr_t)sc);
+    }
+    return $ret;
+}
+
+func scale_get_value(int $s) num {
+    my num $ret = 0.0;
+    __C__ {
+        GtkRange *r = (GtkRange *)(intptr_t)strada_to_int(s);
+        if (r) {
+            strada_decref(ret);
+            ret = strada_new_num(gtk_range_get_value(r));
+        }
+    }
+    return $ret;
+}
+
+func scale_set_value(int $s, num $val) void {
+    __C__ {
+        GtkRange *r = (GtkRange *)(intptr_t)strada_to_int(s);
+        if (r) gtk_range_set_value(r, strada_to_num(val));
+    }
+}
+
+func scale_set_draw_value(int $s, int $draw) void {
+    __C__ {
+        GtkScale *sc = (GtkScale *)(intptr_t)strada_to_int(s);
+        if (sc) gtk_scale_set_draw_value(sc, strada_to_int(draw) ? TRUE : FALSE);
+    }
+}
+
+func scale_set_digits(int $s, int $digits) void {
+    __C__ {
+        GtkScale *sc = (GtkScale *)(intptr_t)strada_to_int(s);
+        if (sc) gtk_scale_set_digits(sc, (int)strada_to_int(digits));
+    }
+}
+
+func scale_on_value_changed(int $s, scalar $cb) int {
+    return gtk4::signal_connect($s, "value-changed", $cb);
+}
+
+func progress_bar_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_progress_bar_new()); }
+    return $ret;
+}
+
+func progress_bar_set_fraction(int $p, num $fraction) void {
+    __C__ {
+        GtkProgressBar *pb = (GtkProgressBar *)(intptr_t)strada_to_int(p);
+        if (pb) gtk_progress_bar_set_fraction(pb, strada_to_num(fraction));
+    }
+}
+
+func progress_bar_get_fraction(int $p) num {
+    my num $ret = 0.0;
+    __C__ {
+        GtkProgressBar *pb = (GtkProgressBar *)(intptr_t)strada_to_int(p);
+        if (pb) {
+            strada_decref(ret);
+            ret = strada_new_num(gtk_progress_bar_get_fraction(pb));
+        }
+    }
+    return $ret;
+}
+
+func progress_bar_set_text(int $p, str $text) void {
+    __C__ {
+        GtkProgressBar *pb = (GtkProgressBar *)(intptr_t)strada_to_int(p);
+        if (pb) {
+            char *t = strada_to_str(text);
+            gtk_progress_bar_set_text(pb, t);
+            free(t);
+        }
+    }
+}
+
+func progress_bar_set_show_text(int $p, int $show) void {
+    __C__ {
+        GtkProgressBar *pb = (GtkProgressBar *)(intptr_t)strada_to_int(p);
+        if (pb) gtk_progress_bar_set_show_text(pb, strada_to_int(show) ? TRUE : FALSE);
+    }
+}
+
+func progress_bar_pulse(int $p) void {
+    __C__ {
+        GtkProgressBar *pb = (GtkProgressBar *)(intptr_t)strada_to_int(p);
+        if (pb) gtk_progress_bar_pulse(pb);
+    }
+}
+
+func spinner_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_spinner_new()); }
+    return $ret;
+}
+
+func spinner_start(int $s) void {
+    __C__ {
+        GtkSpinner *sp = (GtkSpinner *)(intptr_t)strada_to_int(s);
+        if (sp) gtk_spinner_start(sp);
+    }
+}
+
+func spinner_stop(int $s) void {
+    __C__ {
+        GtkSpinner *sp = (GtkSpinner *)(intptr_t)strada_to_int(s);
+        if (sp) gtk_spinner_stop(sp);
+    }
+}
+
+func drop_down_new_from_strings(scalar $arr_ref) int {
+    my int $ret = 0;
+    __C__ {
+        StradaArray *av = strada_deref_array(arr_ref);
+        size_t n = av ? strada_array_length(av) : 0;
+        char **strs = (char **)calloc(n + 1, sizeof(char *));
+        for (size_t i = 0; i < n; i++) {
+            strs[i] = strada_to_str(av->elements[av->head + i]);
+        }
+        strs[n] = NULL;
+        GtkWidget *dd = gtk_drop_down_new_from_strings((const char * const *)strs);
+        for (size_t i = 0; i < n; i++) free(strs[i]);
+        free(strs);
+        ret = strada_new_int((int64_t)(intptr_t)dd);
+    }
+    return $ret;
+}
+
+func drop_down_get_selected(int $dd) int {
+    my int $ret = -1;
+    __C__ {
+        GtkDropDown *d = (GtkDropDown *)(intptr_t)strada_to_int(dd);
+        if (d) {
+            guint idx = gtk_drop_down_get_selected(d);
+            ret = strada_new_int(idx == GTK_INVALID_LIST_POSITION ? -1 : (int64_t)idx);
+        }
+    }
+    return $ret;
+}
+
+func drop_down_set_selected(int $dd, int $idx) void {
+    __C__ {
+        GtkDropDown *d = (GtkDropDown *)(intptr_t)strada_to_int(dd);
+        if (d) gtk_drop_down_set_selected(d, (guint)strada_to_int(idx));
+    }
+}
+
+func drop_down_get_selected_string(int $dd) str {
+    my str $res = "";
+    __C__ {
+        GtkDropDown *d = (GtkDropDown *)(intptr_t)strada_to_int(dd);
+        if (d) {
+            gpointer item = gtk_drop_down_get_selected_item(d);
+            if (item && GTK_IS_STRING_OBJECT(item)) {
+                const char *s = gtk_string_object_get_string(GTK_STRING_OBJECT(item));
+                if (s) {
+                    strada_decref(res);
+                    res = strada_new_str(s);
+                }
+            }
+        }
+    }
+    return $res;
+}
+
+func drop_down_on_selected(int $dd, scalar $cb) int {
+    return gtk4::signal_connect($dd, "notify::selected", $cb);
+}
+
+func image_new_from_icon_name(str $icon) int {
+    my int $ret = 0;
+    __C__ {
+        char *ic = strada_to_str(icon);
+        GtkWidget *img = gtk_image_new_from_icon_name(ic);
+        free(ic);
+        ret = strada_new_int((int64_t)(intptr_t)img);
+    }
+    return $ret;
+}
+
+func picture_new_for_filename(str $path) int {
+    my int $ret = 0;
+    __C__ {
+        char *p = strada_to_str(path);
+        GtkWidget *pic = gtk_picture_new_for_filename(p);
+        free(p);
+        ret = strada_new_int((int64_t)(intptr_t)pic);
+    }
+    return $ret;
+}
+
+# ============================================================================
+# Menus (GMenu, PopoverMenuBar, MenuButton)
+# ============================================================================
+
+func menu_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)g_menu_new()); }
+    return $ret;
+}
+
+func menu_append(int $menu, str $label, str $action) void {
+    __C__ {
+        GMenu *m = (GMenu *)(intptr_t)strada_to_int(menu);
+        if (m) {
+            char *l = strada_to_str(label);
+            char *a = strada_to_str(action);
+            g_menu_append(m, l, (a && a[0] != '\0') ? a : NULL);
+            free(l);
+            free(a);
+        }
+    }
+}
+
+func menu_append_submenu(int $menu, str $label, int $submenu) void {
+    __C__ {
+        GMenu *m = (GMenu *)(intptr_t)strada_to_int(menu);
+        GMenuModel *sub = (GMenuModel *)(intptr_t)strada_to_int(submenu);
+        if (m && sub) {
+            char *l = strada_to_str(label);
+            g_menu_append_submenu(m, l, sub);
+            free(l);
+        }
+    }
+}
+
+func menu_append_section(int $menu, str $label, int $section) void {
+    __C__ {
+        GMenu *m = (GMenu *)(intptr_t)strada_to_int(menu);
+        GMenuModel *sec = (GMenuModel *)(intptr_t)strada_to_int(section);
+        if (m && sec) {
+            char *l = strada_to_str(label);
+            g_menu_append_section(m, (l && l[0] != '\0') ? l : NULL, sec);
+            free(l);
+        }
+    }
+}
+
+func popover_menu_bar_new_from_model(int $menu) int {
+    my int $ret = 0;
+    __C__ {
+        GMenuModel *m = (GMenuModel *)(intptr_t)strada_to_int(menu);
+        GtkWidget *mb = gtk_popover_menu_bar_new_from_model(m);
+        ret = strada_new_int((int64_t)(intptr_t)mb);
+    }
+    return $ret;
+}
+
+func menu_button_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_menu_button_new()); }
+    return $ret;
+}
+
+func menu_button_set_icon_name(int $mb, str $icon) void {
+    __C__ {
+        GtkMenuButton *b = (GtkMenuButton *)(intptr_t)strada_to_int(mb);
+        if (b) {
+            char *ic = strada_to_str(icon);
+            gtk_menu_button_set_icon_name(b, ic);
+            free(ic);
+        }
+    }
+}
+
+func menu_button_set_label(int $mb, str $label) void {
+    __C__ {
+        GtkMenuButton *b = (GtkMenuButton *)(intptr_t)strada_to_int(mb);
+        if (b) {
+            char *l = strada_to_str(label);
+            gtk_menu_button_set_label(b, l);
+            free(l);
+        }
+    }
+}
+
+func menu_button_set_menu_model(int $mb, int $menu) void {
+    __C__ {
+        GtkMenuButton *b = (GtkMenuButton *)(intptr_t)strada_to_int(mb);
+        GMenuModel *m = (GMenuModel *)(intptr_t)strada_to_int(menu);
+        if (b) gtk_menu_button_set_menu_model(b, m);
+    }
+}
+
+# ============================================================================
+# Async Dialogs (GtkAlertDialog & GtkFileDialog — GTK >= 4.10)
+# ============================================================================
+
+func alert_dialog_show(int $parent, str $message, str $detail, scalar $buttons_aref, scalar $cb) void {
+    __C__ {
+#if GTK_CHECK_VERSION(4, 10, 0)
+        GtkWindow *par = (GtkWindow *)(intptr_t)strada_to_int(parent);
+        char *msg = strada_to_str(message);
+        char *det = strada_to_str(detail);
+        GtkAlertDialog *dlg = gtk_alert_dialog_new("%s", msg);
+        if (det && det[0] != '\0') gtk_alert_dialog_set_detail(dlg, det);
+        free(msg);
+        free(det);
+
+        StradaArray *av = strada_deref_array(buttons_aref);
+        size_t n = av ? strada_array_length(av) : 0;
+        if (n > 0) {
+            char **btns = (char **)calloc(n + 1, sizeof(char *));
+            for (size_t i = 0; i < n; i++) btns[i] = strada_to_str(av->elements[av->head + i]);
+            btns[n] = NULL;
+            gtk_alert_dialog_set_buttons(dlg, (const char * const *)btns);
+            for (size_t i = 0; i < n; i++) free(btns[i]);
+            free(btns);
+        }
+        if (!sgtk_is_undef(cb)) {
+            strada_incref(cb);
+            gtk_alert_dialog_choose(dlg, par, NULL, sgtk_alert_ready, cb);
+        } else {
+            gtk_alert_dialog_show(dlg, par);
+        }
+        g_object_unref(dlg);
+#else
+        (void)parent; (void)message; (void)detail; (void)buttons_aref; (void)cb;
+#endif
+    }
+}
+
+func file_dialog_open(int $parent, str $title, scalar $cb) void {
+    __C__ {
+#if GTK_CHECK_VERSION(4, 10, 0)
+        GtkWindow *par = (GtkWindow *)(intptr_t)strada_to_int(parent);
+        GtkFileDialog *dlg = gtk_file_dialog_new();
+        char *t = strada_to_str(title);
+        if (t && t[0] != '\0') gtk_file_dialog_set_title(dlg, t);
+        free(t);
+        StradaValue *fn = sgtk_is_undef(cb) ? NULL : cb;
+        if (fn) strada_incref(fn);
+        gtk_file_dialog_open(dlg, par, NULL, sgtk_file_open_ready, fn);
+        g_object_unref(dlg);
+#else
+        (void)parent; (void)title; (void)cb;
+#endif
+    }
+}
+
+func file_dialog_save(int $parent, str $title, str $initial_name, scalar $cb) void {
+    __C__ {
+#if GTK_CHECK_VERSION(4, 10, 0)
+        GtkWindow *par = (GtkWindow *)(intptr_t)strada_to_int(parent);
+        GtkFileDialog *dlg = gtk_file_dialog_new();
+        char *t = strada_to_str(title);
+        char *nm = strada_to_str(initial_name);
+        if (t && t[0] != '\0') gtk_file_dialog_set_title(dlg, t);
+        if (nm && nm[0] != '\0') gtk_file_dialog_set_initial_name(dlg, nm);
+        free(t);
+        free(nm);
+        StradaValue *fn = sgtk_is_undef(cb) ? NULL : cb;
+        if (fn) strada_incref(fn);
+        gtk_file_dialog_save(dlg, par, NULL, sgtk_file_save_ready, fn);
+        g_object_unref(dlg);
+#else
+        (void)parent; (void)title; (void)initial_name; (void)cb;
+#endif
+    }
+}
+
+func file_dialog_select_folder(int $parent, str $title, scalar $cb) void {
+    __C__ {
+#if GTK_CHECK_VERSION(4, 10, 0)
+        GtkWindow *par = (GtkWindow *)(intptr_t)strada_to_int(parent);
+        GtkFileDialog *dlg = gtk_file_dialog_new();
+        char *t = strada_to_str(title);
+        if (t && t[0] != '\0') gtk_file_dialog_set_title(dlg, t);
+        free(t);
+        StradaValue *fn = sgtk_is_undef(cb) ? NULL : cb;
+        if (fn) strada_incref(fn);
+        gtk_file_dialog_select_folder(dlg, par, NULL, sgtk_file_folder_ready, fn);
+        g_object_unref(dlg);
+#else
+        (void)parent; (void)title; (void)cb;
+#endif
+    }
+}
+
+# ============================================================================
+# 2D Drawing (GtkDrawingArea + Cairo helpers)
+# ============================================================================
+
+func drawing_area_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_drawing_area_new()); }
+    return $ret;
+}
+
+func drawing_area_set_content_size(int $da, int $width, int $height) void {
+    __C__ {
+        GtkDrawingArea *a = (GtkDrawingArea *)(intptr_t)strada_to_int(da);
+        if (a) {
+            gtk_drawing_area_set_content_width(a, (int)strada_to_int(width));
+            gtk_drawing_area_set_content_height(a, (int)strada_to_int(height));
+        }
+    }
+}
+
+func drawing_area_set_draw_func(int $da, scalar $cb) void {
+    __C__ {
+        GtkDrawingArea *a = (GtkDrawingArea *)(intptr_t)strada_to_int(da);
+        if (a) {
+            if (!sgtk_is_undef(cb)) {
+                strada_incref(cb);
+                gtk_drawing_area_set_draw_func(a, sgtk_tramp_draw, cb, sgtk_destroy_notify);
+            } else {
+                gtk_drawing_area_set_draw_func(a, NULL, NULL, NULL);
+            }
+        }
+    }
+}
+
+func cairo_set_source_rgba(int $cr, num $r, num $g, num $b, num $a) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) cairo_set_source_rgba(c, strada_to_num(r), strada_to_num(g),
+                                     strada_to_num(b), strada_to_num(a));
+    }
+}
+
+func cairo_paint(int $cr) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) cairo_paint(c);
+    }
+}
+
+func cairo_set_line_width(int $cr, num $w) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) cairo_set_line_width(c, strada_to_num(w));
+    }
+}
+
+func cairo_rectangle(int $cr, num $x, num $y, num $w, num $h) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) cairo_rectangle(c, strada_to_num(x), strada_to_num(y),
+                               strada_to_num(w), strada_to_num(h));
+    }
+}
+
+func cairo_arc(int $cr, num $xc, num $yc, num $radius, num $a1, num $a2) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) cairo_arc(c, strada_to_num(xc), strada_to_num(yc),
+                         strada_to_num(radius), strada_to_num(a1), strada_to_num(a2));
+    }
+}
+
+func cairo_move_to(int $cr, num $x, num $y) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) cairo_move_to(c, strada_to_num(x), strada_to_num(y));
+    }
+}
+
+func cairo_line_to(int $cr, num $x, num $y) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) cairo_line_to(c, strada_to_num(x), strada_to_num(y));
+    }
+}
+
+func cairo_fill(int $cr) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) cairo_fill(c);
+    }
+}
+
+func cairo_stroke(int $cr) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) cairo_stroke(c);
+    }
+}
+
+func cairo_select_font_face(int $cr, str $family, int $bold) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) {
+            char *f = strada_to_str(family);
+            cairo_select_font_face(c, f, CAIRO_FONT_SLANT_NORMAL,
+                                   strada_to_int(bold) ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
+            free(f);
+        }
+    }
+}
+
+func cairo_set_font_size(int $cr, num $size) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) cairo_set_font_size(c, strada_to_num(size));
+    }
+}
+
+func cairo_show_text(int $cr, str $text) void {
+    __C__ {
+        cairo_t *c = (cairo_t *)(intptr_t)strada_to_int(cr);
+        if (c) {
+            char *t = strada_to_str(text);
+            cairo_show_text(c, t);
+            free(t);
+        }
+    }
+}

@@ -1,0 +1,93 @@
+use lib ".";
+use lib "..";
+use WebView;
+use JSON;
+
+func main() int {
+    my int $w = WebView::create(1);
+    if ($w == 0) {
+        die("Failed to create webview");
+    }
+
+    WebView::set_title($w, "Hello Strada + WebView");
+    WebView::set_size($w, 520, 360, WebView::HINT_NONE());
+
+    my hash %state = ("count" => 0);
+
+    WebView::bind_sync($w, "greet", func (str $req_json) str {
+        my scalar $args = JSON::decode($req_json);
+        my str $name = "Strada";
+        if (defined($args) && ref($args) eq "ARRAY" && size($args) > 0) {
+            my str $raw = trim("" . $args->[0]);
+            if (length($raw) > 0) {
+                $name = $raw;
+            }
+        }
+        $state{"count"} = $state{"count"} + 1;
+        return JSON::encode({
+            "message" => "Hello, " . $name . "!",
+            "count"   => $state{"count"},
+            "version" => WebView::version_string()
+        });
+    });
+
+    WebView::bind_sync($w, "quitApp", func (str $req_json) str {
+        WebView::terminate($w);
+        return "true";
+    });
+
+    my str $html = "<!doctype html>
+<html>
+<head>
+<meta charset='utf-8'>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         background: linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; }
+  .card { width: 420px; padding: 28px; border-radius: 16px; background: rgba(255,255,255,0.06);
+          border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 20px 50px rgba(0,0,0,0.4); }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  p.sub { margin: 0 0 20px; font-size: 13px; color: #94a3b8; }
+  input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155;
+          background: #0f172a; color: #f8fafc; font-size: 14px; margin-bottom: 12px; }
+  .row { display: flex; gap: 10px; }
+  button { flex: 1; padding: 10px 14px; border: 0; border-radius: 8px; font-size: 14px;
+           font-weight: 600; cursor: pointer; }
+  .primary { background: #3b82f6; color: white; }
+  .primary:hover { background: #2563eb; }
+  .ghost { background: rgba(255,255,255,0.1); color: #e2e8f0; }
+  .ghost:hover { background: rgba(255,255,255,0.16); }
+  #output { margin-top: 18px; padding: 12px; border-radius: 8px; background: rgba(15,23,42,0.7);
+            font-size: 14px; min-height: 44px; color: #cbd5e1; }
+</style>
+</head>
+<body>
+  <div class='card'>
+    <h1>Strada + WebView</h1>
+    <p class='sub'>Native OS WebView calling compiled Strada functions via JSON RPC.</p>
+    <input id='name' value='World' placeholder='Enter your name...' />
+    <div class='row'>
+      <button class='primary' onclick='doGreet()'>Greet from Strada</button>
+      <button class='ghost' onclick='quitApp()'>Quit</button>
+    </div>
+    <div id='output'>Click the button to invoke Strada.</div>
+  </div>
+  <script>
+    async function doGreet() {
+      const name = document.getElementById('name').value;
+      const res = await greet(name);
+      document.getElementById('output').textContent =
+        res.message + ' (clicks: ' + res.count + ', webview ' + res.version + ')';
+    }
+    document.getElementById('name').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') doGreet();
+    });
+  </script>
+</body>
+</html>";
+
+    WebView::set_html($w, $html);
+    WebView::run($w);
+    WebView::destroy($w);
+    return 0;
+}

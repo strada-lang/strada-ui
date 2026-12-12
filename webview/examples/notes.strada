@@ -1,0 +1,139 @@
+use lib ".";
+use lib "..";
+use WebView;
+use JSON;
+
+func main() int {
+    my int $w = WebView::create(1);
+    if ($w == 0) {
+        die("Failed to create webview");
+    }
+
+    WebView::set_title($w, "Strada Notes (WebView + JSON RPC)");
+    WebView::set_size($w, 720, 520, WebView::HINT_NONE());
+
+    my array @notes = (
+        { "id" => 1, "title" => "Welcome to Strada UI", "body" => "This frontend is rendered in the OS native WebView (WKWebView / WebKitGTK / WebView2), while all state lives in compiled Strada code.", "done" => 0 },
+        { "id" => 2, "title" => "Cross-platform builds", "body" => "Build natively on macOS, Linux, and Windows without bundling Chromium.", "done" => 1 }
+    );
+    my hash %meta = ("next_id" => 3);
+
+    WebView::bind_sync($w, "listNotes", func (str $req) str {
+        return JSON::encode(\@notes);
+    });
+
+    WebView::bind_sync($w, "addNote", func (str $req) str {
+        my scalar $args = JSON::decode($req);
+        my str $title = trim("" . $args->[0]);
+        my str $body  = trim("" . $args->[1]);
+        if (length($title) == 0) {
+            return JSON::encode(\@notes);
+        }
+        my int $id = $meta{"next_id"};
+        $meta{"next_id"} = $id + 1;
+        push(@notes, { "id" => $id, "title" => $title, "body" => $body, "done" => 0 });
+        return JSON::encode(\@notes);
+    });
+
+    WebView::bind_sync($w, "toggleNote", func (str $req) str {
+        my scalar $args = JSON::decode($req);
+        my int $target = int($args->[0]);
+        my int $i = 0;
+        while ($i < size(@notes)) {
+            if ($notes[$i]->{"id"} == $target) {
+                $notes[$i]->{"done"} = $notes[$i]->{"done"} ? 0 : 1;
+            }
+            $i = $i + 1;
+        }
+        return JSON::encode(\@notes);
+    });
+
+    WebView::bind_sync($w, "deleteNote", func (str $req) str {
+        my scalar $args = JSON::decode($req);
+        my int $target = int($args->[0]);
+        my array @kept = ();
+        my int $i = 0;
+        while ($i < size(@notes)) {
+            if ($notes[$i]->{"id"} != $target) {
+                push(@kept, $notes[$i]);
+            }
+            $i = $i + 1;
+        }
+        @notes = @kept;
+        return JSON::encode(\@notes);
+    });
+
+    my str $html = "<!doctype html>
+<html>
+<head>
+<meta charset='utf-8'>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  body { margin: 0; background: #0b1120; color: #e2e8f0; padding: 24px; }
+  .wrap { max-width: 660px; margin: 0 auto; }
+  h1 { margin: 0 0 16px; font-size: 22px; }
+  .composer { display: grid; gap: 8px; padding: 16px; border-radius: 12px; background: #1e293b; margin-bottom: 18px; }
+  input, textarea { width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid #334155;
+                    background: #0f172a; color: #f8fafc; font-size: 14px; }
+  button { padding: 8px 14px; border: 0; border-radius: 8px; cursor: pointer; font-weight: 600; }
+  .add { background: #10b981; color: #022c22; justify-self: start; }
+  .list { display: grid; gap: 10px; }
+  .note { padding: 14px 16px; border-radius: 12px; background: #1e293b; border: 1px solid #334155;
+          display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .note.done { opacity: 0.55; }
+  .note.done h3 { text-decoration: line-through; }
+  .note h3 { margin: 0 0 4px; font-size: 15px; }
+  .note p { margin: 0; font-size: 13px; color: #94a3b8; }
+  .actions { display: flex; gap: 6px; }
+  .btn-sm { background: #334155; color: #e2e8f0; font-size: 12px; padding: 6px 10px; }
+  .btn-del { background: #7f1d1d; color: #fecaca; font-size: 12px; padding: 6px 10px; }
+</style>
+</head>
+<body>
+  <div class='wrap'>
+    <h1>Strada Notes</h1>
+    <div class='composer'>
+      <input id='title' placeholder='Note title...' />
+      <textarea id='body' rows='2' placeholder='Details (optional)...'></textarea>
+      <button class='add' onclick='submitNote()'>Add Note</button>
+    </div>
+    <div id='list' class='list'></div>
+  </div>
+  <script>
+    function esc(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+    function render(notes) {
+      const el = document.getElementById('list');
+      el.innerHTML = notes.map(n => `
+        <div class='note \${n.done ? \"done\" : \"\"}'>
+          <div>
+            <h3>\${esc(n.title)}</h3>
+            <p>\${esc(n.body)}</p>
+          </div>
+          <div class='actions'>
+            <button class='btn-sm' onclick='toggle(\${n.id})'>\${n.done ? \"Undo\" : \"Done\"}</button>
+            <button class='btn-del' onclick='removeNote(\${n.id})'>Delete</button>
+          </div>
+        </div>
+      `).join('');
+    }
+    async function submitNote() {
+      const t = document.getElementById('title');
+      const b = document.getElementById('body');
+      if (!t.value.trim()) return;
+      render(await addNote(t.value, b.value));
+      t.value = ''; b.value = ''; t.focus();
+    }
+    async function toggle(id) { render(await toggleNote(id)); }
+    async function removeNote(id) { render(await deleteNote(id)); }
+    listNotes().then(render);
+  </script>
+</body>
+</html>";
+
+    WebView::set_html($w, $html);
+    WebView::run($w);
+    WebView::destroy($w);
+    return 0;
+}
