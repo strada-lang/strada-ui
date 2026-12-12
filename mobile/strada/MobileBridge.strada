@@ -1,0 +1,128 @@
+=head1 NAME
+
+MobileBridge - Shared Strada <-> iOS/Android WebView JSON-RPC bridge
+
+=head1 DESCRIPTION
+
+Provides the C ABI declared in C<include/strada_mobile.h>:
+
+=over 4
+
+=item * C<strada_mobile_init()>
+
+=item * C<strada_mobile_html()>
+
+=item * C<strada_mobile_rpc(method, args_json)>
+
+=item * C<strada_mobile_free(ptr)>
+
+=back
+
+Strada apps call C<MobileBridge::set_html($html)> and
+C<MobileBridge::register($name, $handler)> inside C<MobileApp::setup()>.
+The same Strada code compiles to a static C library for iOS (linked directly
+into SwiftUI/WKWebView) and a shared library for Android (loaded via JNI into
+Kotlin/WebView).
+
+=cut
+
+package MobileBridge;
+version "1.0.0";
+
+use JSON;
+
+our str $app_html = "<!doctype html><html><body><h1>Strada Mobile</h1></body></html>";
+our hash %handlers = ();
+
+func set_html(str $html) void {
+    $app_html = $html;
+}
+
+func register(str $name, scalar $cb) void {
+    $handlers{$name} = $cb;
+}
+
+func _get_html() str {
+    return $app_html;
+}
+
+func _dispatch(str $method, str $args_json) str {
+    if (!exists(%handlers, $method)) {
+        return JSON::encode({ "ok" => 0, "error" => "Unknown RPC method: " . $method });
+    }
+    my scalar $cb = $handlers{$method};
+    try {
+        my scalar $args = [];
+        if (length($args_json) > 0) {
+            $args = JSON::decode($args_json);
+        }
+        if (!defined($args) || ref($args) ne "ARRAY") {
+            $args = [$args];
+        }
+        my scalar $res = $cb->($args);
+        return JSON::encode({ "ok" => 1, "result" => $res });
+    } catch ($e) {
+        return JSON::encode({ "ok" => 0, "error" => "" . $e });
+    }
+}
+
+__C__ {
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+#include "strada_mobile.h"
+
+/* Required runtime globals when compiled without a Strada main() */
+#ifndef STRADA_MOBILE_HAS_MAIN
+StradaValue *ARGV = NULL;
+StradaValue *ARGC = NULL;
+#endif
+
+static pthread_mutex_t smob_mu = PTHREAD_MUTEX_INITIALIZER;
+static int smob_initialized = 0;
+
+/* Forward declarations of Strada functions in this compilation unit */
+void MobileApp_setup(void);
+StradaValue* MobileBridge__get_html(void);
+StradaValue* MobileBridge__dispatch(StradaValue *method, StradaValue *args_json);
+
+int strada_mobile_init(void) {
+    pthread_mutex_lock(&smob_mu);
+    if (!smob_initialized) {
+        if (!ARGV) ARGV = strada_new_array();
+        if (!ARGC) ARGC = strada_new_int(0);
+        MobileApp_setup();
+        smob_initialized = 1;
+    }
+    pthread_mutex_unlock(&smob_mu);
+    return 0;
+}
+
+char *strada_mobile_html(void) {
+    strada_mobile_init();
+    pthread_mutex_lock(&smob_mu);
+    StradaValue *html_sv = MobileBridge__get_html();
+    char *out = html_sv ? strada_to_str(html_sv) : strdup("");
+    if (html_sv) strada_decref(html_sv);
+    pthread_mutex_unlock(&smob_mu);
+    return out;
+}
+
+char *strada_mobile_rpc(const char *method, const char *args_json) {
+    strada_mobile_init();
+    pthread_mutex_lock(&smob_mu);
+    StradaValue *m_sv = strada_new_str(method ? method : "");
+    StradaValue *a_sv = strada_new_str(args_json ? args_json : "[]");
+    StradaValue *res_sv = MobileBridge__dispatch(m_sv, a_sv);
+    char *out = res_sv ? strada_to_str(res_sv) : strdup("{\"ok\":0,\"error\":\"null result\"}");
+    if (res_sv) strada_decref(res_sv);
+    strada_decref(a_sv);
+    strada_decref(m_sv);
+    pthread_mutex_unlock(&smob_mu);
+    return out;
+}
+
+void strada_mobile_free(char *ptr) {
+    free(ptr);
+}
+}

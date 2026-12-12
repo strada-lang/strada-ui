@@ -4,7 +4,15 @@
 *.dylib
 *.a
 *.exe
-*.c
+libui/*.c
+libui/examples/*.c
+libui/t/*.c
+gtk4/*.c
+gtk4/examples/*.c
+gtk4/t/*.c
+webview/*.c
+webview/examples/*.c
+webview/t/*.c
 
 # Compiled examples & tests
 libui/examples/hello
@@ -21,6 +29,9 @@ webview/build/
 webview/examples/hello
 webview/examples/notes
 webview/t/test_webview
+
+mobile/build/
+mobile/t/test_mobile
 
 # Vendored / fetched C dependencies
 libui/vendor/

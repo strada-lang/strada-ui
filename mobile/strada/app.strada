@@ -1,0 +1,186 @@
+# Example cross-platform mobile app written in Strada.
+# Runs identically on iOS (WKWebView + SwiftUI), Android (WebView + Kotlin/JNI),
+# and native C host tests via MobileBridge.
+
+use lib "strada";
+use lib ".";
+use MobileBridge;
+use JSON;
+
+package MobileApp;
+
+our array @notes = ();
+our int $next_id = 1;
+
+func setup() void {
+    @notes = (
+        { "id" => 1, "title" => "Hello from Strada!", "body" => "Compiled AOT to native arm64 C — runs on iPhone & Android with zero JIT.", "done" => 0 },
+        { "id" => 2, "title" => "Shared JSON-RPC Bridge", "body" => "WebView UI calls Strada handlers via window.stradaCall(method, ...args).", "done" => 1 }
+    );
+    $next_id = 3;
+
+    MobileBridge::register("getInfo", func (scalar $args) scalar {
+        return {
+            "app"      => "Strada Mobile Notes",
+            "version"  => "1.0.0",
+            "count"    => size(@notes)
+        };
+    });
+
+    MobileBridge::register("listNotes", func (scalar $args) scalar {
+        return \@notes;
+    });
+
+    MobileBridge::register("addNote", func (scalar $args) scalar {
+        my str $title = size($args) > 0 ? trim("" . $args->[0]) : "";
+        my str $body  = size($args) > 1 ? trim("" . $args->[1]) : "";
+        if (length($title) == 0) {
+            throw "Title cannot be empty";
+        }
+        my int $id = $next_id;
+        $next_id = $next_id + 1;
+        push(@notes, { "id" => $id, "title" => $title, "body" => $body, "done" => 0 });
+        return \@notes;
+    });
+
+    MobileBridge::register("toggleNote", func (scalar $args) scalar {
+        my int $target = size($args) > 0 ? int($args->[0]) : -1;
+        my int $i = 0;
+        while ($i < size(@notes)) {
+            if ($notes[$i]->{"id"} == $target) {
+                $notes[$i]->{"done"} = $notes[$i]->{"done"} ? 0 : 1;
+            }
+            $i = $i + 1;
+        }
+        return \@notes;
+    });
+
+    MobileBridge::register("deleteNote", func (scalar $args) scalar {
+        my int $target = size($args) > 0 ? int($args->[0]) : -1;
+        my array @kept = ();
+        my int $i = 0;
+        while ($i < size(@notes)) {
+            if ($notes[$i]->{"id"} != $target) {
+                push(@kept, $notes[$i]);
+            }
+            $i = $i + 1;
+        }
+        @notes = @kept;
+        return \@notes;
+    });
+
+    my str $html = "<!doctype html>
+<html>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, 'Roboto', sans-serif; }
+  body { margin: 0; background: #0b1120; color: #f8fafc;
+         padding: calc(env(safe-area-inset-top, 16px) + 12px) 16px calc(env(safe-area-inset-bottom, 16px) + 20px); }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
+  h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+  .badge { font-size: 12px; color: #38bdf8; background: rgba(56,189,248,0.12);
+           padding: 4px 10px; border-radius: 999px; font-weight: 600; }
+  .composer { display: grid; gap: 10px; padding: 14px; border-radius: 16px;
+              background: #1e293b; border: 1px solid #334155; margin-bottom: 16px; }
+  input, textarea { width: 100%; padding: 11px 13px; border-radius: 10px; border: 1px solid #334155;
+                    background: #0f172a; color: #f8fafc; font-size: 16px; }
+  button { border: 0; border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 15px; }
+  .btn-add { background: #3b82f6; color: #fff; padding: 11px 16px; }
+  .list { display: grid; gap: 10px; }
+  .note { padding: 14px; border-radius: 14px; background: #1e293b; border: 1px solid #334155;
+          display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+  .note.done { opacity: 0.55; }
+  .note.done h3 { text-decoration: line-through; }
+  .note h3 { margin: 0 0 4px; font-size: 16px; }
+  .note p { margin: 0; font-size: 14px; color: #94a3b8; line-height: 1.35; }
+  .actions { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+  .btn-sm { background: #334155; color: #e2e8f0; font-size: 13px; padding: 7px 12px; }
+  .btn-del { background: #7f1d1d; color: #fecaca; font-size: 13px; padding: 7px 12px; }
+</style>
+</head>
+<body>
+  <div class='wrap'>
+    <header>
+      <h1>Strada Notes</h1>
+      <span class='badge' id='badge'>Strada Native</span>
+    </header>
+    <div class='composer'>
+      <input id='title' placeholder='New note title...' />
+      <textarea id='body' rows='2' placeholder='Details (optional)...'></textarea>
+      <button class='btn-add' onclick='submitNote()'>Add Note</button>
+    </div>
+    <div id='list' class='list'></div>
+  </div>
+  <script>
+    /* Unified async RPC bridge supporting both iOS WKWebView and Android WebView */
+    window.__stradaPending = {};
+    window.__stradaSeq = 1;
+    window.__stradaResolve = function(id, payloadJson) {
+      const p = window.__stradaPending[id];
+      if (!p) return;
+      delete window.__stradaPending[id];
+      try {
+        const env = (typeof payloadJson === 'string') ? JSON.parse(payloadJson) : payloadJson;
+        if (env && env.ok) p.resolve(env.result);
+        else p.reject(new Error((env && env.error) || 'RPC error'));
+      } catch (e) { p.reject(e); }
+    };
+    window.stradaCall = function(method, ...args) {
+      const argsJson = JSON.stringify(args);
+      if (window.StradaAndroid && typeof window.StradaAndroid.rpc === 'function') {
+        try {
+          const env = JSON.parse(window.StradaAndroid.rpc(method, argsJson));
+          return env.ok ? Promise.resolve(env.result) : Promise.reject(new Error(env.error));
+        } catch (e) { return Promise.reject(e); }
+      }
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.strada) {
+        return new Promise((resolve, reject) => {
+          const id = window.__stradaSeq++;
+          window.__stradaPending[id] = { resolve, reject };
+          window.webkit.messageHandlers.strada.postMessage({ id, method, args: argsJson });
+        });
+      }
+      return Promise.reject(new Error('Strada mobile bridge not detected'));
+    };
+
+    function esc(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+    function render(notes) {
+      document.getElementById('badge').textContent = notes.length + ' notes';
+      document.getElementById('list').innerHTML = notes.map(n => `
+        <div class='note \${n.done ? \"done\" : \"\"}'>
+          <div>
+            <h3>\${esc(n.title)}</h3>
+            <p>\${esc(n.body)}</p>
+          </div>
+          <div class='actions'>
+            <button class='btn-sm' onclick='toggle(\${n.id})'>\${n.done ? \"Undo\" : \"Done\"}</button>
+            <button class='btn-del' onclick='removeNote(\${n.id})'>Delete</button>
+          </div>
+        </div>
+      `).join('');
+    }
+    async function submitNote() {
+      const t = document.getElementById('title');
+      const b = document.getElementById('body');
+      if (!t.value.trim()) return;
+      render(await stradaCall('addNote', t.value, b.value));
+      t.value = ''; b.value = '';
+    }
+    async function toggle(id) { render(await stradaCall('toggleNote', id)); }
+    async function removeNote(id) { render(await stradaCall('deleteNote', id)); }
+    stradaCall('listNotes').then(render).catch(err => {
+      document.getElementById('list').textContent = 'Bridge error: ' + err.message;
+    });
+  </script>
+</body>
+</html>";
+
+    MobileBridge::set_html($html);
+}
