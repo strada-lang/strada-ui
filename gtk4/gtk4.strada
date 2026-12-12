@@ -160,6 +160,41 @@ static void sgtk_tramp_draw(GtkDrawingArea *area, cairo_t *cr, int width, int he
     if (ret) strada_decref(ret);
 }
 
+/* GtkEventControllerMotion enter/motion: void(GtkEventControllerMotion*, double x, double y, gpointer) */
+static void sgtk_tramp_motion_xy(GtkEventControllerMotion *ctrl, double x, double y, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return;
+    GtkWidget *wd = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl));
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)wd);
+    StradaValue *a1 = strada_new_num(x);
+    StradaValue *a2 = strada_new_num(y);
+    StradaValue *ret = strada_closure_call3_pin(cb, a0, a1, a2);
+    if (ret) strada_decref(ret);
+}
+
+/* GtkEventController void (leave, focus enter/leave): void(GtkEventController*, gpointer) */
+static void sgtk_tramp_ctrl_void(GtkEventController *ctrl, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return;
+    GtkWidget *wd = gtk_event_controller_get_widget(ctrl);
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)wd);
+    StradaValue *ret = strada_closure_call1_pin(cb, a0);
+    if (ret) strada_decref(ret);
+}
+
+/* GtkGestureClick pressed/released: void(GtkGestureClick*, int n_press, double x, double y, gpointer) */
+static void sgtk_tramp_gesture_click(GtkGestureClick *gest, int n_press, double x, double y, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return;
+    GtkWidget *wd = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gest));
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)wd);
+    StradaValue *a1 = strada_new_int(n_press);
+    StradaValue *a2 = strada_new_num(x);
+    StradaValue *a3 = strada_new_num(y);
+    StradaValue *ret = strada_closure_call4_pin(cb, a0, a1, a2, a3);
+    if (ret) strada_decref(ret);
+}
+
 #if GTK_CHECK_VERSION(4, 10, 0)
 /* GtkAlertDialog async callback */
 static void sgtk_alert_ready(GObject *source, GAsyncResult *res, gpointer user_data) {
@@ -858,6 +893,85 @@ func widget_unparent(int $w) void {
     __C__ {
         GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
         if (wd) gtk_widget_unparent(wd);
+    }
+}
+
+func widget_on_hover_enter(int $widget, scalar $cb) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(widget);
+        if (wd && !sgtk_is_undef(cb)) {
+            GtkEventController *ctrl = gtk_event_controller_motion_new();
+            strada_incref(cb);
+            g_signal_connect_data(ctrl, "enter", G_CALLBACK(sgtk_tramp_motion_xy),
+                                  cb, sgtk_destroy_closure, (GConnectFlags)0);
+            gtk_widget_add_controller(wd, ctrl);
+        }
+    }
+}
+
+func widget_on_hover_leave(int $widget, scalar $cb) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(widget);
+        if (wd && !sgtk_is_undef(cb)) {
+            GtkEventController *ctrl = gtk_event_controller_motion_new();
+            strada_incref(cb);
+            g_signal_connect_data(ctrl, "leave", G_CALLBACK(sgtk_tramp_ctrl_void),
+                                  cb, sgtk_destroy_closure, (GConnectFlags)0);
+            gtk_widget_add_controller(wd, ctrl);
+        }
+    }
+}
+
+func widget_on_hover_motion(int $widget, scalar $cb) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(widget);
+        if (wd && !sgtk_is_undef(cb)) {
+            GtkEventController *ctrl = gtk_event_controller_motion_new();
+            strada_incref(cb);
+            g_signal_connect_data(ctrl, "motion", G_CALLBACK(sgtk_tramp_motion_xy),
+                                  cb, sgtk_destroy_closure, (GConnectFlags)0);
+            gtk_widget_add_controller(wd, ctrl);
+        }
+    }
+}
+
+func widget_on_focus_enter(int $widget, scalar $cb) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(widget);
+        if (wd && !sgtk_is_undef(cb)) {
+            GtkEventController *ctrl = gtk_event_controller_focus_new();
+            strada_incref(cb);
+            g_signal_connect_data(ctrl, "enter", G_CALLBACK(sgtk_tramp_ctrl_void),
+                                  cb, sgtk_destroy_closure, (GConnectFlags)0);
+            gtk_widget_add_controller(wd, ctrl);
+        }
+    }
+}
+
+func widget_on_focus_leave(int $widget, scalar $cb) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(widget);
+        if (wd && !sgtk_is_undef(cb)) {
+            GtkEventController *ctrl = gtk_event_controller_focus_new();
+            strada_incref(cb);
+            g_signal_connect_data(ctrl, "leave", G_CALLBACK(sgtk_tramp_ctrl_void),
+                                  cb, sgtk_destroy_closure, (GConnectFlags)0);
+            gtk_widget_add_controller(wd, ctrl);
+        }
+    }
+}
+
+func widget_on_click(int $widget, int $button, scalar $cb) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(widget);
+        if (wd && !sgtk_is_undef(cb)) {
+            GtkGesture *gest = gtk_gesture_click_new();
+            gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(gest), (guint)strada_to_int(button));
+            strada_incref(cb);
+            g_signal_connect_data(gest, "pressed", G_CALLBACK(sgtk_tramp_gesture_click),
+                                  cb, sgtk_destroy_closure, (GConnectFlags)0);
+            gtk_widget_add_controller(wd, GTK_EVENT_CONTROLLER(gest));
+        }
     }
 }
 

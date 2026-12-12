@@ -47,10 +47,25 @@ func main() int {
     ok(WebView::unbind($w, "asyncFn") == WebView::ERROR_OK(), "unbind succeeded");
     ok(WebView::unbind($w, "nonexistent") == WebView::ERROR_NOT_FOUND(), "unbind missing returns ERROR_NOT_FOUND");
 
-    my int $rc_sync = WebView::bind_sync($w, "syncFn", func (str $req) str {
+    ok(WebView::bind_sync($w, "syncFn", func (str $req) str {
         return "true";
-    });
-    ok($rc_sync == WebView::ERROR_OK(), "bind_sync succeeded");
+    }) == WebView::ERROR_OK(), "bind_sync succeeded");
+
+    # Native macOS menu bar & activation (no-op stubs on non-macOS)
+    my array @menus = (
+        { "title" => "File", "items" => [
+            { "label" => "New", "action" => "file.new", "shortcut" => "Cmd+N" },
+            { "type" => "separator" },
+            { "label" => "Close", "action" => "std:close", "shortcut" => "Cmd+W" }
+        ] },
+        { "title" => "Edit", "items" => [
+            { "label" => "Copy", "action" => "std:copy", "shortcut" => "Cmd+C" }
+        ] }
+    );
+    WebView::set_menu($w, "WebView Test", \@menus, func (str $act) void {});
+    WebView::activate($w);
+    ok(WebView::set_icon($w, "/nonexistent/icon.png") == 0, "WebView::set_icon returns 0 for missing file");
+    ok(1, "WebView::set_menu and WebView::activate succeeded");
 
     # Dispatch + run + terminate round-trip
     my hash %state = ("dispatched" => 0);

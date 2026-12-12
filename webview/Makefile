@@ -48,10 +48,15 @@ $(WEBVIEW_SRC):
 	mkdir -p $(dir $(WEBVIEW_DIR))
 	git clone --depth 1 https://github.com/webview/webview.git $(WEBVIEW_DIR)
 
-$(WEBVIEW_A): $(WEBVIEW_SRC)
+$(WEBVIEW_A): $(WEBVIEW_SRC) menu_macos.mm menu_stub.cc
 	mkdir -p build
 	$(CXX) $(WEBVIEW_CXXFLAGS) -c $(WEBVIEW_SRC) -o build/webview.o
-	$(AR) rcs $(WEBVIEW_A) build/webview.o
+ifeq ($(UNAME_S),Darwin)
+	$(CXX) -std=c++14 -O2 -ObjC++ -c menu_macos.mm -o build/webview_menu.o
+else
+	$(CXX) -std=c++14 -O2 -c menu_stub.cc -o build/webview_menu.o
+endif
+	$(AR) rcs $(WEBVIEW_A) build/webview.o build/webview_menu.o
 
 # Build sibling WebView.o so programs using `use WebView;` link cleanly
 lib: WebView.o

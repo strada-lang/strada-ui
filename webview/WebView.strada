@@ -167,6 +167,26 @@ static void swv_dispatch_trampoline(webview_t w, void *arg) {
         strada_decref(cb);
     }
 }
+
+extern void swv_app_activate(void);
+extern void swv_menu_begin(const char *app_name, void (*cb)(const char *, void *), void *arg);
+extern void swv_menu_add_menu(const char *title);
+extern void swv_menu_add_separator(void);
+extern void swv_menu_add_item(const char *title, const char *action_id,
+                              const char *key_equiv, unsigned int mods);
+extern void swv_menu_commit(void);
+extern int swv_app_set_icon(const char *path);
+
+static StradaValue *swv_menu_cb = NULL;
+
+static void swv_menu_trampoline(const char *action_id, void *arg) {
+    (void)arg;
+    if (!swv_menu_cb) return;
+    StradaValue *a0 = strada_new_str(action_id ? action_id : "");
+    StradaValue *ret = strada_closure_call1_pin(swv_menu_cb, a0);
+    strada_decref(a0);
+    if (ret) strada_decref(ret);
+}
 }
 
 # ============================================================================
@@ -258,6 +278,10 @@ func destroy(int $w) int {
         webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
         if (wv) {
             swv_remove_all_for_webview(wv);
+            if (swv_menu_cb) {
+                strada_decref(swv_menu_cb);
+                swv_menu_cb = NULL;
+            }
             ret = strada_new_int((int64_t)webview_destroy(wv));
         }
     }
@@ -522,4 +546,121 @@ func json_quote(str $s) str {
     $out = replace_all($out, "\r", "\\r");
     $out = replace_all($out, "\t", "\\t");
     return "\"" . $out . "\"";
+}
+
+# ============================================================================
+# Native Application Activation & Menu Bar (macOS Cocoa NSMenu)
+# ============================================================================
+
+func activate(int $w) void {
+    __C__ {
+        (void)w;
+        swv_app_activate();
+    }
+}
+
+func _parse_shortcut(str $sc) scalar {
+    my str $raw = trim($sc);
+    if (length($raw) == 0) {
+        return { "key" => "", "mods" => 0 };
+    }
+    my array @parts = split("+", $raw);
+    my int $n = size(@parts);
+    my int $mods = 0;
+    my str $key = "";
+    for (my int $i = 0; $i < $n; $i = $i + 1) {
+        my str $p = trim($parts[$i]);
+        my str $pl = lc($p);
+        if ($i == $n - 1) {
+            $key = $pl;
+        } elsif ($pl eq "cmd" || $pl eq "command" || $pl eq "super" || $pl eq "primary") {
+            $mods = $mods + 1;
+        } elsif ($pl eq "shift") {
+            $mods = $mods + 2;
+        } elsif ($pl eq "opt" || $pl eq "option" || $pl eq "alt") {
+            $mods = $mods + 4;
+        } elsif ($pl eq "ctrl" || $pl eq "control") {
+            $mods = $mods + 8;
+        }
+    }
+    if ($mods == 0 && length($key) > 0) {
+        $mods = 1;
+    }
+    return { "key" => $key, "mods" => $mods };
+}
+
+func set_menu(int $w, str $app_name, scalar $menus, scalar $cb) void {
+    __C__ {
+        (void)w;
+        if (swv_menu_cb) {
+            strada_decref(swv_menu_cb);
+            swv_menu_cb = NULL;
+        }
+        if (!swv_is_undef(cb)) {
+            strada_incref(cb);
+            swv_menu_cb = cb;
+        }
+        char *an = strada_to_str(app_name);
+        swv_menu_begin(an, swv_menu_trampoline, NULL);
+        free(an);
+    }
+
+    if (defined($menus) && ref($menus) eq "ARRAY") {
+        my int $mn = size($menus);
+        for (my int $mi = 0; $mi < $mn; $mi = $mi + 1) {
+            my scalar $m = $menus->[$mi];
+            if (!defined($m) || ref($m) ne "HASH") { next; }
+            my str $mtitle = exists($m, "title") && defined($m->{"title"}) ? ("" . $m->{"title"}) : "Menu";
+            __C__ {
+                char *mt = strada_to_str(mtitle);
+                swv_menu_add_menu(mt);
+                free(mt);
+            }
+            my scalar $items = exists($m, "items") && ref($m->{"items"}) eq "ARRAY" ? $m->{"items"} : [];
+            my int $in = size($items);
+            for (my int $ii = 0; $ii < $in; $ii = $ii + 1) {
+                my scalar $it = $items->[$ii];
+                if (!defined($it) || ref($it) ne "HASH") { next; }
+                my str $itype = exists($it, "type") && defined($it->{"type"}) ? ("" . $it->{"type"}) : "item";
+                if ($itype eq "separator" || $itype eq "-") {
+                    __C__ { swv_menu_add_separator(); }
+                    next;
+                }
+                my str $label = exists($it, "label") && defined($it->{"label"}) ? ("" . $it->{"label"}) : "Item";
+                my str $act = exists($it, "action") && defined($it->{"action"}) ? ("" . $it->{"action"}) : "";
+                if ($itype eq "quit" && length($act) == 0) { $act = "std:quit"; }
+                if ($itype eq "about" && length($act) == 0) { $act = "std:about"; }
+                if (length($act) == 0) { $act = $mtitle . "." . $label; }
+                my str $sc = exists($it, "shortcut") && defined($it->{"shortcut"}) ? ("" . $it->{"shortcut"}) : "";
+                my scalar $parsed = WebView::_parse_shortcut($sc);
+                my str $ke = "" . $parsed->{"key"};
+                my int $mods = int($parsed->{"mods"});
+                __C__ {
+                    char *lt = strada_to_str(label);
+                    char *at = strada_to_str(act);
+                    char *kt = strada_to_str(ke);
+                    swv_menu_add_item(lt, at, kt, (unsigned int)strada_to_int(mods));
+                    free(lt);
+                    free(at);
+                    free(kt);
+                }
+            }
+        }
+    }
+
+    __C__ {
+        swv_menu_commit();
+    }
+}
+
+func set_icon(int $w, str $icon_path) int {
+    my int $ret = 0;
+    __C__ {
+        (void)w;
+        char *p = strada_to_str(icon_path);
+        int ok = swv_app_set_icon(p);
+        free(p);
+        ret = strada_new_int(ok ? 1 : 0);
+    }
+    return $ret;
 }
