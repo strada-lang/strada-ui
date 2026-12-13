@@ -341,3 +341,89 @@ func dropdown_on_changed(int $d, scalar $cb) void {
 func new_separator(int $vertical) int {
     return gtk4::separator_new($vertical != 0 ? gtk4::ORIENTATION_VERTICAL() : gtk4::ORIENTATION_HORIZONTAL());
 }
+
+func new_calendar() int {
+    return gtk4::calendar_new();
+}
+
+func calendar_get_date(int $c) str {
+    return gtk4::calendar_get_date($c);
+}
+
+func calendar_set_date(int $c, int $year, int $month, int $day) void {
+    gtk4::calendar_select_date($c, $year, $month, $day);
+}
+
+func calendar_on_changed(int $c, scalar $cb) void {
+    gtk4::calendar_on_day_selected($c, $cb);
+}
+
+func new_time_picker() int {
+    my int $e = gtk4::entry_new();
+    gtk4::editable_set_text($e, "09:30");
+    return $e;
+}
+
+func time_picker_on_changed(int $t, scalar $cb) void {
+    gtk4::entry_on_changed($t, $cb);
+}
+
+func new_color_picker() int {
+    return gtk4::color_button_new();
+}
+
+func color_picker_set_rgb(int $c, num $r, num $g, num $b) void {
+    gtk4::color_button_set_rgb($c, $r, $g, $b);
+}
+
+func color_picker_get_hex(int $c) str {
+    return gtk4::color_button_get_hex($c);
+}
+
+func color_picker_on_changed(int $c, scalar $cb) void {
+    gtk4::color_button_on_changed($c, $cb);
+}
+
+func new_search_entry() int {
+    return gtk4::search_entry_new();
+}
+
+func new_link(str $uri, str $label) int {
+    return gtk4::link_button_new($uri, $label);
+}
+
+func new_group(str $title) int {
+    return gtk4::frame_new($title);
+}
+
+func group_set_child(int $g, int $child) void {
+    gtk4::frame_set_child($g, $child);
+}
+
+our int $g_sg_style_seq = 0;
+
+func widget_set_text_style(int $w, str $family, num $size, int $bold, int $italic,
+                           num $r, num $g, num $b, int $use_color, int $align) void {
+    $g_sg_style_seq = $g_sg_style_seq + 1;
+    my str $cls = "sg-ty-" . $g_sg_style_seq;
+    my str $rules = "";
+    if (length($family) > 0) { $rules = $rules . "font-family: " . $family . "; "; }
+    if ($size > 0.0) { $rules = $rules . "font-size: " . int($size) . "px; "; }
+    if ($bold != 0) { $rules = $rules . "font-weight: bold; "; }
+    if ($italic != 0) { $rules = $rules . "font-style: italic; "; }
+    if ($use_color != 0) {
+        my int $ri = int($r * 255.0 + 0.5);
+        my int $gi = int($g * 255.0 + 0.5);
+        my int $bi = int($b * 255.0 + 0.5);
+        if ($ri < 0) { $ri = 0; } elsif ($ri > 255) { $ri = 255; }
+        if ($gi < 0) { $gi = 0; } elsif ($gi > 255) { $gi = 255; }
+        if ($bi < 0) { $bi = 0; } elsif ($bi > 255) { $bi = 255; }
+        $rules = $rules . "color: rgb(" . $ri . "," . $gi . "," . $bi . "); ";
+    }
+    if (length($rules) > 0) {
+        gtk4::css_load_global("." . $cls . " { " . $rules . "}");
+        gtk4::widget_add_css_class($w, $cls);
+    }
+    if ($align == 1) { gtk4::widget_set_halign($w, gtk4::ALIGN_CENTER()); }
+    elsif ($align == 2) { gtk4::widget_set_halign($w, gtk4::ALIGN_END()); }
+}

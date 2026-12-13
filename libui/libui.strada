@@ -73,6 +73,11 @@ __C__ {
 #include <stdint.h>
 #include <time.h>
 #include "ui.h"
+#ifdef __APPLE__
+#include <objc/objc.h>
+#include <objc/runtime.h>
+#include <objc/message.h>
+#endif
 
 /* =========================================================================
  * Callback registry: retains Strada closures across C callbacks and frees
@@ -2714,5 +2719,107 @@ func table_on_header_clicked(int $t, scalar $cb) void {
             StradaUICbNode *node = sui_cb_register(tbl, 12, cb);
             uiTableHeaderOnClicked(tbl, node ? sui_tbl_hdr_cb : NULL, node);
         }
+    }
+}
+
+func control_set_text_style(int $c, str $family, num $size, int $bold, int $italic,
+                            num $r, num $g, num $b, int $use_color, int $align) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+#ifdef __APPLE__
+        if (ctrl) {
+            id obj = (id)(uintptr_t)uiControlHandle(ctrl);
+            if (obj) {
+                typedef id (*msg_id_0)(id, SEL);
+                typedef id (*msg_id_dbl)(id, SEL, double);
+                typedef id (*msg_id_cstr)(id, SEL, const char *);
+                typedef id (*msg_id_id_dbl)(id, SEL, id, double);
+                typedef id (*msg_id_id_ulong)(id, SEL, id, unsigned long);
+                typedef id (*msg_id_4dbl)(id, SEL, double, double, double, double);
+                typedef void (*msg_void_id)(id, SEL, id);
+                typedef void (*msg_void_long)(id, SEL, long);
+                typedef BOOL (*msg_bool_sel)(id, SEL, SEL);
+                typedef double (*msg_dbl_0)(id, SEL);
+
+                SEL selDoc = sel_registerName("documentView");
+                if (((msg_bool_sel)objc_msgSend)(obj, sel_registerName("respondsToSelector:"), selDoc)) {
+                    id doc = ((msg_id_0)objc_msgSend)(obj, selDoc);
+                    if (doc) obj = doc;
+                }
+
+                char *fam = strada_to_str(family);
+                double fsz = strada_to_num(size);
+                int is_bold = (int)strada_to_int(bold);
+                int is_ital = (int)strada_to_int(italic);
+                double cr = strada_to_num(r);
+                double cg = strada_to_num(g);
+                double cbv = strada_to_num(b);
+                int has_col = (int)strada_to_int(use_color);
+                int al = (int)strada_to_int(align);
+
+                SEL selSetFont = sel_registerName("setFont:");
+                if ((fsz > 0.0 || (fam && fam[0]) || is_bold || is_ital) &&
+                    ((msg_bool_sel)objc_msgSend)(obj, sel_registerName("respondsToSelector:"), selSetFont)) {
+                    double target_sz = fsz > 0.0 ? fsz : 13.0;
+                    if (fsz <= 0.0 && ((msg_bool_sel)objc_msgSend)(obj, sel_registerName("respondsToSelector:"), sel_registerName("font"))) {
+                        id curFont = ((msg_id_0)objc_msgSend)(obj, sel_registerName("font"));
+                        if (curFont) {
+                            double curSz = ((msg_dbl_0)objc_msgSend)(curFont, sel_registerName("pointSize"));
+                            if (curSz > 0.0) target_sz = curSz;
+                        }
+                    }
+
+                    Class clsNSFont = objc_getClass("NSFont");
+                    Class clsNSString = objc_getClass("NSString");
+                    id font = NULL;
+                    const char *resolvedFam = fam;
+                    if (fam && strcmp(fam, "monospace") == 0) resolvedFam = "Menlo";
+                    else if (fam && strcmp(fam, "serif") == 0) resolvedFam = "Georgia";
+                    else if (fam && strcmp(fam, "sans-serif") == 0) resolvedFam = "";
+
+                    if (resolvedFam && resolvedFam[0]) {
+                        id nsName = ((msg_id_cstr)objc_msgSend)((id)clsNSString, sel_registerName("stringWithUTF8String:"), resolvedFam);
+                        font = ((msg_id_id_dbl)objc_msgSend)((id)clsNSFont, sel_registerName("fontWithName:size:"), nsName, target_sz);
+                    }
+                    if (!font) {
+                        SEL fSel = is_bold ? sel_registerName("boldSystemFontOfSize:") : sel_registerName("systemFontOfSize:");
+                        font = ((msg_id_dbl)objc_msgSend)((id)clsNSFont, fSel, target_sz);
+                    } else if (is_bold) {
+                        Class clsFM = objc_getClass("NSFontManager");
+                        id fm = ((msg_id_0)objc_msgSend)((id)clsFM, sel_registerName("sharedFontManager"));
+                        id bf = ((msg_id_id_ulong)objc_msgSend)(fm, sel_registerName("convertFont:toHaveTrait:"), font, 2UL);
+                        if (bf) font = bf;
+                    }
+                    if (font && is_ital) {
+                        Class clsFM = objc_getClass("NSFontManager");
+                        id fm = ((msg_id_0)objc_msgSend)((id)clsFM, sel_registerName("sharedFontManager"));
+                        id itf = ((msg_id_id_ulong)objc_msgSend)(fm, sel_registerName("convertFont:toHaveTrait:"), font, 1UL);
+                        if (itf) font = itf;
+                    }
+                    if (font) {
+                        ((msg_void_id)objc_msgSend)(obj, selSetFont, font);
+                    }
+                }
+
+                SEL selSetColor = sel_registerName("setTextColor:");
+                if (has_col && ((msg_bool_sel)objc_msgSend)(obj, sel_registerName("respondsToSelector:"), selSetColor)) {
+                    Class clsCol = objc_getClass("NSColor");
+                    id nsCol = ((msg_id_4dbl)objc_msgSend)((id)clsCol, sel_registerName("colorWithRed:green:blue:alpha:"), cr, cg, cbv, 1.0);
+                    if (nsCol) ((msg_void_id)objc_msgSend)(obj, selSetColor, nsCol);
+                }
+
+                SEL selSetAlign = sel_registerName("setAlignment:");
+                if (al >= 0 && ((msg_bool_sel)objc_msgSend)(obj, sel_registerName("respondsToSelector:"), selSetAlign)) {
+                    /* AppKit macOS NSTextAlignment: 0=Left, 1=Right, 2=Center */
+                    long macAlign = (al == 1) ? 2L : ((al == 2) ? 1L : 0L);
+                    ((msg_void_long)objc_msgSend)(obj, selSetAlign, macAlign);
+                }
+                free(fam);
+            }
+        }
+#else
+        (void)ctrl; (void)family; (void)size; (void)bold; (void)italic;
+        (void)r; (void)g; (void)b; (void)use_color; (void)align;
+#endif
     }
 }

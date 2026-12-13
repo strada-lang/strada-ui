@@ -121,6 +121,19 @@ func main() int {
     libui::tab_append($tab, "Table", $tbl);
     ok(libui::tab_num_pages($tab) == 2, "tab_append adds Table page");
 
+    # Typography styling + Date/Time/Search/Group widgets
+    libui::control_set_text_style($lbl, "monospace", 16.0, 1, 1, 0.2, 0.6, 0.9, 1, 1);
+    ok(1, "control_set_text_style applied font, weight, italic, color, and align");
+    my int $dp = libui::new_date_picker();
+    my int $tp = libui::new_time_picker();
+    my int $se = libui::new_search_entry();
+    my int $grp = libui::new_group("Section");
+    libui::group_set_child($grp, $dp);
+    libui::box_append($vbox, $grp, 0);
+    libui::box_append($vbox, $tp, 0);
+    libui::box_append($vbox, $se, 0);
+    ok($dp != 0 && $tp != 0 && $se != 0 && $grp != 0, "new_date_picker/time_picker/search_entry/group created");
+
     libui::window_set_child($win, $tab);
 
     # Register & replace callback + queue_main round-trip

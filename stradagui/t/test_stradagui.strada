@@ -102,6 +102,26 @@ func main() int {
         StradaGUI::tabs_on_changed($tabs, func (int $tb, int $pg) void {});
         ok(StradaGUI::tabs_num_pages($tabs) == 3, "tabs_num_pages == 3");
 
+        # Portable Calendar, Color Picker, Time, Search, Link, Group & Typography
+        StradaGUI::widget_set_text_style($lbl, "sans-serif", 16.0, 1, 1, 0.2, 0.7, 0.9, 1, 1);
+        my int $cal = StradaGUI::new_calendar();
+        StradaGUI::calendar_set_date($cal, 2026, 11, 22);
+        ok(StradaGUI::calendar_get_date($cal) eq "2026-11-22", "StradaGUI calendar_set_date / get_date");
+        my int $cp = StradaGUI::new_color_picker();
+        StradaGUI::color_picker_set_rgb($cp, 0.0, 1.0, 0.5);
+        ok(StradaGUI::color_picker_get_hex($cp) eq "#00ff80", "StradaGUI color_picker round-trip");
+        my int $tp = StradaGUI::new_time_picker();
+        my int $se = StradaGUI::new_search_entry();
+        my int $lk = StradaGUI::new_link("https://example.com", "Open");
+        my int $grp = StradaGUI::new_group("Extra");
+        StradaGUI::group_set_child($grp, $cal);
+        StradaGUI::box_append($vbox, $cp, 0);
+        StradaGUI::box_append($vbox, $tp, 0);
+        StradaGUI::box_append($vbox, $se, 0);
+        StradaGUI::box_append($vbox, $lk, 0);
+        StradaGUI::box_append($vbox, $grp, 0);
+        ok($tp != 0 && $se != 0 && $lk != 0 && $grp != 0, "StradaGUI time/search/link/group created");
+
         StradaGUI::window_set_child($win, $tabs);
 
         StradaGUI::queue_main(func () void {

@@ -2714,3 +2714,129 @@ func table_on_row_selected(int $t, scalar $cb) int {
     }
     return $ret;
 }
+
+# ============================================================================
+# Calendar, Color Picker & Link Button
+# ============================================================================
+
+func calendar_new() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int((int64_t)(intptr_t)gtk_calendar_new()); }
+    return $ret;
+}
+
+func calendar_get_date(int $cal) str {
+    my str $res = "";
+    __C__ {
+        GtkCalendar *c = GTK_CALENDAR((GtkWidget *)(intptr_t)strada_to_int(cal));
+        if (c) {
+            GDateTime *dt = gtk_calendar_get_date(c);
+            if (dt) {
+                char *fmt = g_date_time_format(dt, "%Y-%m-%d");
+                if (fmt) {
+                    strada_decref(res);
+                    res = strada_new_str(fmt);
+                    g_free(fmt);
+                }
+                g_date_time_unref(dt);
+            }
+        }
+    }
+    return $res;
+}
+
+func calendar_select_date(int $cal, int $year, int $month, int $day) void {
+    __C__ {
+        GtkCalendar *c = GTK_CALENDAR((GtkWidget *)(intptr_t)strada_to_int(cal));
+        if (c) {
+            GDateTime *dt = g_date_time_new_local((gint)strada_to_int(year),
+                                                  (gint)strada_to_int(month),
+                                                  (gint)strada_to_int(day),
+                                                  0, 0, 0.0);
+            if (dt) {
+                gtk_calendar_set_date(c, dt);
+                g_date_time_unref(dt);
+            }
+        }
+    }
+}
+
+func calendar_on_day_selected(int $cal, scalar $cb) int {
+    return gtk4::signal_connect($cal, "day-selected", $cb);
+}
+
+func color_button_new() int {
+    my int $ret = 0;
+    __C__ {
+        GtkColorDialog *dlg = gtk_color_dialog_new();
+        GtkWidget *w = gtk_color_dialog_button_new(dlg);
+        ret = strada_new_int((int64_t)(intptr_t)w);
+    }
+    return $ret;
+}
+
+func color_button_set_rgb(int $btn, num $r, num $g, num $b) void {
+    __C__ {
+        GtkColorDialogButton *cbw = GTK_COLOR_DIALOG_BUTTON((GtkWidget *)(intptr_t)strada_to_int(btn));
+        if (cbw) {
+            GdkRGBA rgba;
+            rgba.red   = (float)strada_to_num(r);
+            rgba.green = (float)strada_to_num(g);
+            rgba.blue  = (float)strada_to_num(b);
+            rgba.alpha = 1.0f;
+            gtk_color_dialog_button_set_rgba(cbw, &rgba);
+        }
+    }
+}
+
+func color_button_get_hex(int $btn) str {
+    my str $res = "#000000";
+    __C__ {
+        GtkColorDialogButton *cbw = GTK_COLOR_DIALOG_BUTTON((GtkWidget *)(intptr_t)strada_to_int(btn));
+        if (cbw) {
+            const GdkRGBA *rgba = gtk_color_dialog_button_get_rgba(cbw);
+            if (rgba) {
+                int ri = (int)(rgba->red   * 255.0f + 0.5f);
+                int gi = (int)(rgba->green * 255.0f + 0.5f);
+                int bi = (int)(rgba->blue  * 255.0f + 0.5f);
+                if (ri < 0) ri = 0; if (ri > 255) ri = 255;
+                if (gi < 0) gi = 0; if (gi > 255) gi = 255;
+                if (bi < 0) bi = 0; if (bi > 255) bi = 255;
+                char hex[16];
+                snprintf(hex, sizeof(hex), "#%02x%02x%02x", ri, gi, bi);
+                strada_decref(res);
+                res = strada_new_str(hex);
+            }
+        }
+    }
+    return $res;
+}
+
+func color_button_on_changed(int $btn, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        gpointer obj = (gpointer)(intptr_t)strada_to_int(btn);
+        if (obj && !sgtk_is_undef(cb)) {
+            strada_incref(cb);
+            gulong id = g_signal_connect_data(G_OBJECT(obj), "notify::rgba",
+                                              G_CALLBACK(sgtk_tramp_notify),
+                                              cb, sgtk_destroy_closure, (GConnectFlags)0);
+            ret = strada_new_int((int64_t)id);
+        }
+    }
+    return $ret;
+}
+
+func link_button_new(str $uri, str $label) int {
+    my int $ret = 0;
+    __C__ {
+        char *u = strada_to_str(uri);
+        char *l = strada_to_str(label);
+        GtkWidget *w = gtk_link_button_new_with_label(u ? u : "https://strada-lang.github.io",
+                                                      l ? l : (u ? u : "Link"));
+        free(u);
+        free(l);
+        ret = strada_new_int((int64_t)(intptr_t)w);
+    }
+    return $ret;
+}

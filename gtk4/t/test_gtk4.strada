@@ -136,6 +136,23 @@ func main() int {
         ok(gtk4::table_num_rows($tbl) == 1 && gtk4::table_get_cell($tbl, 0, 0) eq "Bob", "table_delete_row shifts rows");
         gtk4::table_on_row_selected($tbl, func (int $t, int $row) void {});
 
+        # Calendar, ColorDialogButton & LinkButton
+        my int $cal = gtk4::calendar_new();
+        gtk4::calendar_select_date($cal, 2026, 7, 14);
+        ok(gtk4::calendar_get_date($cal) eq "2026-07-14", "calendar_select_date / calendar_get_date round-trip");
+        gtk4::calendar_on_day_selected($cal, func (int $c) void {});
+
+        my int $cbtn = gtk4::color_button_new();
+        gtk4::color_button_set_rgb($cbtn, 1.0, 0.0, 0.5);
+        ok(gtk4::color_button_get_hex($cbtn) eq "#ff0080", "color_button_set_rgb / get_hex round-trip");
+        gtk4::color_button_on_changed($cbtn, func (int $b) void {});
+
+        my int $lnk = gtk4::link_button_new("https://strada-lang.github.io", "Strada Docs");
+        ok($lnk != 0, "link_button_new created");
+        gtk4::box_append($vbox, $cal);
+        gtk4::box_append($vbox, $cbtn);
+        gtk4::box_append($vbox, $lnk);
+
         gtk4::box_append($vbox, $stack);
         gtk4::box_append($vbox, $nb);
         gtk4::box_append($vbox, $tbl);

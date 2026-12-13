@@ -335,3 +335,81 @@ func new_separator(int $vertical) int {
     }
     return libui::new_horizontal_separator();
 }
+
+func new_calendar() int {
+    return libui::new_date_picker();
+}
+
+func calendar_get_date(int $c) str {
+    my scalar $tm = libui::date_time_picker_time($c);
+    if (!defined($tm)) { return ""; }
+    my int $y = int($tm->{"year"} // 2026);
+    my int $m = int($tm->{"mon"} // 1);
+    my int $d = int($tm->{"mday"} // 1);
+    return sprintf("%04d-%02d-%02d", $y, $m, $d);
+}
+
+func calendar_set_date(int $c, int $year, int $month, int $day) void {
+    libui::date_time_picker_set_time($c, { "year" => $year, "mon" => $month, "mday" => $day, "hour" => 12, "min" => 0, "sec" => 0 });
+}
+
+func calendar_on_changed(int $c, scalar $cb) void {
+    libui::date_time_picker_on_changed($c, $cb);
+}
+
+func new_time_picker() int {
+    return libui::new_time_picker();
+}
+
+func time_picker_on_changed(int $t, scalar $cb) void {
+    libui::date_time_picker_on_changed($t, $cb);
+}
+
+func new_color_picker() int {
+    return libui::new_color_button();
+}
+
+func color_picker_set_rgb(int $c, num $r, num $g, num $b) void {
+    libui::color_button_set_color($c, $r, $g, $b, 1.0);
+}
+
+func color_picker_get_hex(int $c) str {
+    my scalar $col = libui::color_button_color($c);
+    if (!defined($col)) { return "#000000"; }
+    my int $ri = int((0.0 + ($col->{"r"} // 0.0)) * 255.0 + 0.5);
+    my int $gi = int((0.0 + ($col->{"g"} // 0.0)) * 255.0 + 0.5);
+    my int $bi = int((0.0 + ($col->{"b"} // 0.0)) * 255.0 + 0.5);
+    if ($ri < 0) { $ri = 0; } elsif ($ri > 255) { $ri = 255; }
+    if ($gi < 0) { $gi = 0; } elsif ($gi > 255) { $gi = 255; }
+    if ($bi < 0) { $bi = 0; } elsif ($bi > 255) { $bi = 255; }
+    return sprintf("#%02x%02x%02x", $ri, $gi, $bi);
+}
+
+func color_picker_on_changed(int $c, scalar $cb) void {
+    libui::color_button_on_changed($c, $cb);
+}
+
+func new_search_entry() int {
+    return libui::new_search_entry();
+}
+
+func new_link(str $uri, str $label) int {
+    my int $b = libui::new_button(length($label) > 0 ? $label : $uri);
+    libui::control_set_text_style($b, "", 0.0, 0, 0, 0.23, 0.51, 0.96, 1, 0);
+    return $b;
+}
+
+func new_group(str $title) int {
+    my int $g = libui::new_group($title);
+    libui::group_set_margined($g, 1);
+    return $g;
+}
+
+func group_set_child(int $g, int $child) void {
+    libui::group_set_child($g, $child);
+}
+
+func widget_set_text_style(int $w, str $family, num $size, int $bold, int $italic,
+                           num $r, num $g, num $b, int $use_color, int $align) void {
+    libui::control_set_text_style($w, $family, $size, $bold, $italic, $r, $g, $b, $use_color, $align);
+}
