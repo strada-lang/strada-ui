@@ -623,3 +623,35 @@ func prompt(int $win, str $title, str $msg, str $default_val, scalar $cb) void {
 func save_file_dialog(int $win, scalar $cb) void {
     gtk4::file_dialog_save($win, "Save File", "", $cb);
 }
+
+func new_browser(str $url, int $height) int {
+    return gtk4::browser_new($url, $height);
+}
+
+func browser_load_url(int $b, str $url) void {
+    gtk4::browser_load_url($b, $url);
+}
+
+func browser_set_html(int $b, str $html) void {
+    gtk4::browser_set_html($b, $html);
+}
+
+func browser_eval_js(int $b, str $js) void {
+    gtk4::browser_eval_js($b, $js);
+}
+
+func browser_go_back(int $b) void {
+    gtk4::browser_go_back($b);
+}
+
+func browser_go_forward(int $b) void {
+    gtk4::browser_go_forward($b);
+}
+
+func browser_reload(int $b) void {
+    gtk4::browser_reload($b);
+}
+
+func browser_get_url(int $b) str {
+    return gtk4::browser_get_url($b);
+}

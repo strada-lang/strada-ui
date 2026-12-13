@@ -77,6 +77,7 @@ __C__ {
 #include <objc/objc.h>
 #include <objc/runtime.h>
 #include <objc/message.h>
+#include <dlfcn.h>
 #elif defined(_WIN32)
 #include <windows.h>
 #include <commctrl.h>
@@ -195,6 +196,35 @@ typedef struct StradaUIHoverNode {
 } StradaUIHoverNode;
 
 static StradaUIHoverNode *sui_hover_head = NULL;
+
+typedef struct StradaUIBrowserNode {
+    uiControl *ctrl;
+    void *webview;
+    void *fallback_lbl;
+    char *url;
+    struct StradaUIBrowserNode *next;
+} StradaUIBrowserNode;
+
+static StradaUIBrowserNode *sui_browser_head = NULL;
+
+static StradaUIBrowserNode *sui_find_browser(uiControl *c) {
+    StradaUIBrowserNode *cur = sui_browser_head;
+    while (cur) {
+        if (cur->ctrl == c) return cur;
+        cur = cur->next;
+    }
+    return NULL;
+}
+
+#ifdef __APPLE__
+static void sui_load_webkit_once(void) {
+    static int loaded = 0;
+    if (!loaded) {
+        loaded = 1;
+        dlopen("/System/Library/Frameworks/WebKit.framework/WebKit", RTLD_LAZY | RTLD_GLOBAL);
+    }
+}
+#endif
 
 typedef struct StradaUIPopupCtx {
     StradaValue *cb;
@@ -782,6 +812,14 @@ static void sui_cb_clear_all(void) {
         hv = next;
     }
     sui_popup_ctx_clear();
+    StradaUIBrowserNode *bc = sui_browser_head;
+    sui_browser_head = NULL;
+    while (bc) {
+        StradaUIBrowserNode *next = bc->next;
+        if (bc->url) free(bc->url);
+        free(bc);
+        bc = next;
+    }
 }
 
 /* =========================================================================
@@ -3844,6 +3882,226 @@ func dialog_prompt(int $win, str $title, str $msg, str $default_val) scalar {
         free(t);
         free(m);
         free(d);
+    }
+    return $res;
+}
+
+func new_browser(str $url, int $height) int {
+    my int $ret = 0;
+    __C__ {
+        char *u = strada_to_str(url);
+        int h = (int)strada_to_int(height);
+        double min_h = (h > 40) ? (double)h : 260.0;
+        uiBox *box = uiNewVerticalBox();
+        if (box) {
+            StradaUIBrowserNode *node = (StradaUIBrowserNode *)calloc(1, sizeof(StradaUIBrowserNode));
+            if (node) {
+                node->ctrl = uiControl(box);
+                node->url = strdup(u ? u : "");
+                node->next = sui_browser_head;
+                sui_browser_head = node;
+            }
+#ifdef __APPLE__
+            sui_load_webkit_once();
+            id hostView = sui_resolve_nsview(uiControl(box));
+            Class clsCfg = objc_getClass("WKWebViewConfiguration");
+            Class clsWV = objc_getClass("WKWebView");
+            if (hostView && clsCfg && clsWV) {
+                typedef id (*msg_id_0)(id, SEL);
+                typedef id (*msg_id_rect_id)(id, SEL, SuiRect, id);
+                typedef id (*msg_id_id)(id, SEL, id);
+                typedef id (*msg_id_dbl)(id, SEL, double);
+                typedef id (*msg_id_cstr)(id, SEL, const char *);
+                typedef void (*msg_void_id)(id, SEL, id);
+                typedef void (*msg_void_bool)(id, SEL, BOOL);
+                id cfg = ((msg_id_0)objc_msgSend)(((msg_id_0)objc_msgSend)((id)clsCfg, sel_registerName("alloc")), sel_registerName("init"));
+                SuiRect frame = { { 0.0, 0.0 }, { 480.0, min_h } };
+                id wv = ((msg_id_rect_id)objc_msgSend)(((msg_id_0)objc_msgSend)((id)clsWV, sel_registerName("alloc")), sel_registerName("initWithFrame:configuration:"), frame, cfg);
+                if (wv) {
+                    ((msg_void_bool)objc_msgSend)(wv, sel_registerName("setTranslatesAutoresizingMaskIntoConstraints:"), (BOOL)0);
+                    ((msg_void_id)objc_msgSend)(hostView, sel_registerName("addSubview:"), wv);
+                    id cLead = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(wv, sel_registerName("leadingAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("leadingAnchor")));
+                    id cTrail = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(wv, sel_registerName("trailingAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("trailingAnchor")));
+                    id cTop = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(wv, sel_registerName("topAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("topAnchor")));
+                    id cBot = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(wv, sel_registerName("bottomAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("bottomAnchor")));
+                    id cW = ((msg_id_dbl)objc_msgSend)(((msg_id_0)objc_msgSend)(wv, sel_registerName("widthAnchor")), sel_registerName("constraintGreaterThanOrEqualToConstant:"), 180.0);
+                    id cH = ((msg_id_dbl)objc_msgSend)(((msg_id_0)objc_msgSend)(wv, sel_registerName("heightAnchor")), sel_registerName("constraintGreaterThanOrEqualToConstant:"), min_h);
+                    ((msg_void_bool)objc_msgSend)(cLead, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cTrail, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cTop, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cBot, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cW, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cH, sel_registerName("setActive:"), (BOOL)1);
+                    if (node) node->webview = (void *)wv;
+                    if (u && u[0]) {
+                        Class clsStr = objc_getClass("NSString");
+                        Class clsURL = objc_getClass("NSURL");
+                        Class clsReq = objc_getClass("NSURLRequest");
+                        id nsUrlStr = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), u);
+                        id nsUrl = ((msg_id_id)objc_msgSend)((id)clsURL, sel_registerName("URLWithString:"), nsUrlStr);
+                        if (nsUrl) {
+                            id req = ((msg_id_id)objc_msgSend)((id)clsReq, sel_registerName("requestWithURL:"), nsUrl);
+                            if (req) ((msg_id_id)objc_msgSend)(wv, sel_registerName("loadRequest:"), req);
+                        }
+                    }
+                }
+            }
+#else
+            char buf[512];
+            snprintf(buf, sizeof(buf), "Web Browser: %s", (u && u[0]) ? u : "about:blank");
+            uiLabel *lbl = uiNewLabel(buf);
+            if (lbl) {
+                uiBoxAppend(box, uiControl(lbl), 1);
+                if (node) node->fallback_lbl = (void *)lbl;
+            }
+#endif
+            ret = strada_new_int((int64_t)(intptr_t)box);
+        }
+        free(u);
+    }
+    return $ret;
+}
+
+func browser_load_url(int $b, str $url) void {
+    __C__ {
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(b);
+        char *u = strada_to_str(url);
+        StradaUIBrowserNode *node = sui_find_browser(c);
+        if (node) {
+            if (node->url) free(node->url);
+            node->url = strdup(u ? u : "");
+#ifdef __APPLE__
+            if (node->webview && u && u[0]) {
+                typedef id (*msg_id_cstr)(id, SEL, const char *);
+                typedef id (*msg_id_id)(id, SEL, id);
+                Class clsStr = objc_getClass("NSString");
+                Class clsURL = objc_getClass("NSURL");
+                Class clsReq = objc_getClass("NSURLRequest");
+                id nsUrlStr = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), u);
+                id nsUrl = ((msg_id_id)objc_msgSend)((id)clsURL, sel_registerName("URLWithString:"), nsUrlStr);
+                if (nsUrl) {
+                    id req = ((msg_id_id)objc_msgSend)((id)clsReq, sel_registerName("requestWithURL:"), nsUrl);
+                    if (req) ((msg_id_id)objc_msgSend)((id)node->webview, sel_registerName("loadRequest:"), req);
+                }
+            }
+#else
+            if (node->fallback_lbl) {
+                char buf[512];
+                snprintf(buf, sizeof(buf), "Web Browser: %s", (u && u[0]) ? u : "about:blank");
+                uiLabelSetText((uiLabel *)node->fallback_lbl, buf);
+            }
+#endif
+        }
+        free(u);
+    }
+}
+
+func browser_set_html(int $b, str $html) void {
+    __C__ {
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(b);
+        char *h = strada_to_str(html);
+        StradaUIBrowserNode *node = sui_find_browser(c);
+        if (node) {
+#ifdef __APPLE__
+            if (node->webview) {
+                typedef id (*msg_id_cstr)(id, SEL, const char *);
+                typedef id (*msg_id_id_id)(id, SEL, id, id);
+                Class clsStr = objc_getClass("NSString");
+                id nsHtml = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), h ? h : "");
+                ((msg_id_id_id)objc_msgSend)((id)node->webview, sel_registerName("loadHTMLString:baseURL:"), nsHtml, NULL);
+            }
+#else
+            if (node->fallback_lbl) {
+                uiLabelSetText((uiLabel *)node->fallback_lbl, "Web Browser: [HTML content]");
+            }
+#endif
+        }
+        free(h);
+    }
+}
+
+func browser_eval_js(int $b, str $js) void {
+    __C__ {
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(b);
+        char *j = strada_to_str(js);
+        StradaUIBrowserNode *node = sui_find_browser(c);
+#ifdef __APPLE__
+        if (node && node->webview && j) {
+            typedef id (*msg_id_cstr)(id, SEL, const char *);
+            typedef void (*msg_void_id_id)(id, SEL, id, id);
+            Class clsStr = objc_getClass("NSString");
+            id nsJs = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), j);
+            ((msg_void_id_id)objc_msgSend)((id)node->webview, sel_registerName("evaluateJavaScript:completionHandler:"), nsJs, NULL);
+        }
+#else
+        (void)node;
+#endif
+        free(j);
+    }
+}
+
+func browser_go_back(int $b) void {
+    __C__ {
+        StradaUIBrowserNode *node = sui_find_browser((uiControl *)(intptr_t)strada_to_int(b));
+#ifdef __APPLE__
+        if (node && node->webview) {
+            typedef id (*msg_id_0)(id, SEL);
+            ((msg_id_0)objc_msgSend)((id)node->webview, sel_registerName("goBack"));
+        }
+#else
+        (void)node;
+#endif
+    }
+}
+
+func browser_go_forward(int $b) void {
+    __C__ {
+        StradaUIBrowserNode *node = sui_find_browser((uiControl *)(intptr_t)strada_to_int(b));
+#ifdef __APPLE__
+        if (node && node->webview) {
+            typedef id (*msg_id_0)(id, SEL);
+            ((msg_id_0)objc_msgSend)((id)node->webview, sel_registerName("goForward"));
+        }
+#else
+        (void)node;
+#endif
+    }
+}
+
+func browser_reload(int $b) void {
+    __C__ {
+        StradaUIBrowserNode *node = sui_find_browser((uiControl *)(intptr_t)strada_to_int(b));
+#ifdef __APPLE__
+        if (node && node->webview) {
+            typedef id (*msg_id_0)(id, SEL);
+            ((msg_id_0)objc_msgSend)((id)node->webview, sel_registerName("reload"));
+        }
+#else
+        (void)node;
+#endif
+    }
+}
+
+func browser_get_url(int $b) str {
+    my str $res = "";
+    __C__ {
+        StradaUIBrowserNode *node = sui_find_browser((uiControl *)(intptr_t)strada_to_int(b));
+        const char *out_s = (node && node->url) ? node->url : "";
+#ifdef __APPLE__
+        if (node && node->webview) {
+            typedef id (*msg_id_0)(id, SEL);
+            typedef const char *(*msg_cstr_0)(id, SEL);
+            id urlObj = ((msg_id_0)objc_msgSend)((id)node->webview, sel_registerName("URL"));
+            if (urlObj) {
+                id absStr = ((msg_id_0)objc_msgSend)(urlObj, sel_registerName("absoluteString"));
+                if (absStr) {
+                    const char *u = ((msg_cstr_0)objc_msgSend)(absStr, sel_registerName("UTF8String"));
+                    if (u && u[0] && strcmp(u, "about:blank") != 0) out_s = u;
+                }
+            }
+        }
+#endif
+        res = strada_new_str(out_s);
     }
     return $res;
 }

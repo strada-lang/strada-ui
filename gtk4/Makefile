@@ -15,6 +15,11 @@ endif
 # Normalize any `-framework Foo` into `-Wl,-framework,Foo` for strada-driver
 GTK4_CFLAGS := $(shell $(PKG_CONFIG) --cflags gtk4 2>/dev/null)
 GTK4_LIBS   := $(shell $(PKG_CONFIG) --libs gtk4 2>/dev/null | sed -E 's/-framework[[:space:]]+([^[:space:]]+)/-Wl,-framework,\1/g')
+HAS_WEBKIT6 := $(shell $(PKG_CONFIG) --exists webkitgtk-6.0 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_WEBKIT6),1)
+    GTK4_CFLAGS += -DSGTK_HAS_WEBKIT6 $(shell $(PKG_CONFIG) --cflags webkitgtk-6.0 2>/dev/null)
+    GTK4_LIBS   += $(shell $(PKG_CONFIG) --libs webkitgtk-6.0 2>/dev/null | sed -E 's/-framework[[:space:]]+([^[:space:]]+)/-Wl,-framework,\1/g')
+endif
 
 EXAMPLES = examples/hello$(EXE_EXT) examples/gallery$(EXE_EXT) examples/todo$(EXE_EXT)
 TESTS    = t/test_gtk4$(EXE_EXT)

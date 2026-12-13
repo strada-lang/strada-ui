@@ -147,6 +147,11 @@ func main() int {
         StradaGUI::box_append($vbox, $tog, 0);
         StradaGUI::box_append($vbox, $exp, 0);
         StradaGUI::box_append($vbox, $spl, 0);
+        my int $wb = StradaGUI::new_browser("https://example.org", 160);
+        StradaGUI::browser_load_url($wb, "https://strada-lang.github.io");
+        StradaGUI::browser_set_html($wb, "<p>Hi</p>");
+        StradaGUI::box_append($vbox, $wb, 1);
+        ok($wb != 0 && length(StradaGUI::browser_get_url($wb)) > 0, "StradaGUI new_browser, load_url, set_html & get_url work");
 
         StradaGUI::widget_on_right_click($btn, func (int $w, num $x, num $y) void {});
         StradaGUI::widget_disable_context_menu($win);

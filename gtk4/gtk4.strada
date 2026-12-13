@@ -66,6 +66,9 @@ __C__ {
 #pragma clang diagnostic ignored "-Wtypedef-redefinition"
 #endif
 #include <gtk/gtk.h>
+#ifdef SGTK_HAS_WEBKIT6
+#include <webkit/webkit.h>
+#endif
 #ifdef __clang__
 #pragma clang diagnostic pop
 #endif
@@ -3181,4 +3184,185 @@ func dialog_prompt(int $win, str $title, str $msg, str $default_val, scalar $cb)
         }
     });
     gtk4::window_present($dlg);
+}
+
+__C__ {
+typedef struct StradaGtkBrowserNode {
+    GtkWidget *root;
+    GtkWidget *web;
+    GtkWidget *link;
+    GtkWidget *textview;
+    char *url;
+    struct StradaGtkBrowserNode *next;
+} StradaGtkBrowserNode;
+
+static StradaGtkBrowserNode *sgtk_browser_head = NULL;
+
+static StradaGtkBrowserNode *sgtk_find_browser(GtkWidget *root) {
+    StradaGtkBrowserNode *cur = sgtk_browser_head;
+    while (cur) {
+        if (cur->root == root) return cur;
+        cur = cur->next;
+    }
+    return NULL;
+}
+}
+
+func browser_new(str $url, int $height) int {
+    my int $ret = 0;
+    __C__ {
+        char *u = strada_to_str(url);
+        int h = (int)strada_to_int(height);
+        int min_h = (h > 40) ? h : 260;
+        GtkWidget *root = gtk_frame_new(NULL);
+        StradaGtkBrowserNode *node = (StradaGtkBrowserNode *)calloc(1, sizeof(StradaGtkBrowserNode));
+        if (node) {
+            node->root = root;
+            node->url = strdup(u ? u : "");
+            node->next = sgtk_browser_head;
+            sgtk_browser_head = node;
+        }
+#ifdef SGTK_HAS_WEBKIT6
+        GtkWidget *wv = webkit_web_view_new();
+        gtk_widget_set_size_request(wv, 200, min_h);
+        gtk_widget_set_hexpand(wv, TRUE);
+        gtk_widget_set_vexpand(wv, TRUE);
+        gtk_frame_set_child(GTK_FRAME(root), wv);
+        if (node) node->web = wv;
+        if (u && u[0]) webkit_web_view_load_uri(WEBKIT_WEB_VIEW(wv), u);
+#else
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        const char *show_u = (u && u[0]) ? u : "about:blank";
+        GtkWidget *lnk = gtk_link_button_new_with_label(show_u, show_u);
+        GtkWidget *tv = gtk_text_view_new();
+        gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), FALSE);
+        gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(tv), GTK_WRAP_WORD_CHAR);
+        GtkWidget *sw = gtk_scrolled_window_new();
+        gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(sw), min_h);
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), tv);
+        gtk_widget_set_vexpand(sw, TRUE);
+        gtk_box_append(GTK_BOX(box), lnk);
+        gtk_box_append(GTK_BOX(box), sw);
+        gtk_frame_set_child(GTK_FRAME(root), box);
+        GtkTextBuffer *tb = gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv));
+        gtk_text_buffer_set_text(tb, show_u, -1);
+        if (node) {
+            node->link = lnk;
+            node->textview = tv;
+        }
+#endif
+        ret = strada_new_int((int64_t)(intptr_t)root);
+        free(u);
+    }
+    return $ret;
+}
+
+func browser_load_url(int $b, str $url) void {
+    __C__ {
+        GtkWidget *root = (GtkWidget *)(intptr_t)strada_to_int(b);
+        char *u = strada_to_str(url);
+        StradaGtkBrowserNode *node = sgtk_find_browser(root);
+        if (node) {
+            if (node->url) free(node->url);
+            node->url = strdup(u ? u : "");
+#ifdef SGTK_HAS_WEBKIT6
+            if (node->web && u && u[0]) webkit_web_view_load_uri(WEBKIT_WEB_VIEW(node->web), u);
+#else
+            const char *show_u = (u && u[0]) ? u : "about:blank";
+            if (node->link) {
+                gtk_link_button_set_uri(GTK_LINK_BUTTON(node->link), show_u);
+                gtk_button_set_label(GTK_BUTTON(node->link), show_u);
+            }
+            if (node->textview) {
+                GtkTextBuffer *tb = gtk_text_view_get_buffer(GTK_TEXT_VIEW(node->textview));
+                gtk_text_buffer_set_text(tb, show_u, -1);
+            }
+#endif
+        }
+        free(u);
+    }
+}
+
+func browser_set_html(int $b, str $html) void {
+    __C__ {
+        GtkWidget *root = (GtkWidget *)(intptr_t)strada_to_int(b);
+        char *h = strada_to_str(html);
+        StradaGtkBrowserNode *node = sgtk_find_browser(root);
+        if (node) {
+#ifdef SGTK_HAS_WEBKIT6
+            if (node->web) webkit_web_view_load_html(WEBKIT_WEB_VIEW(node->web), h ? h : "", NULL);
+#else
+            if (node->textview) {
+                GtkTextBuffer *tb = gtk_text_view_get_buffer(GTK_TEXT_VIEW(node->textview));
+                gtk_text_buffer_set_text(tb, h ? h : "", -1);
+            }
+#endif
+        }
+        free(h);
+    }
+}
+
+func browser_eval_js(int $b, str $js) void {
+    __C__ {
+        GtkWidget *root = (GtkWidget *)(intptr_t)strada_to_int(b);
+        char *j = strada_to_str(js);
+        StradaGtkBrowserNode *node = sgtk_find_browser(root);
+#ifdef SGTK_HAS_WEBKIT6
+        if (node && node->web && j) {
+            webkit_web_view_evaluate_javascript(WEBKIT_WEB_VIEW(node->web), j, -1, NULL, NULL, NULL, NULL, NULL);
+        }
+#else
+        (void)node;
+#endif
+        free(j);
+    }
+}
+
+func browser_go_back(int $b) void {
+    __C__ {
+        StradaGtkBrowserNode *node = sgtk_find_browser((GtkWidget *)(intptr_t)strada_to_int(b));
+#ifdef SGTK_HAS_WEBKIT6
+        if (node && node->web) webkit_web_view_go_back(WEBKIT_WEB_VIEW(node->web));
+#else
+        (void)node;
+#endif
+    }
+}
+
+func browser_go_forward(int $b) void {
+    __C__ {
+        StradaGtkBrowserNode *node = sgtk_find_browser((GtkWidget *)(intptr_t)strada_to_int(b));
+#ifdef SGTK_HAS_WEBKIT6
+        if (node && node->web) webkit_web_view_go_forward(WEBKIT_WEB_VIEW(node->web));
+#else
+        (void)node;
+#endif
+    }
+}
+
+func browser_reload(int $b) void {
+    __C__ {
+        StradaGtkBrowserNode *node = sgtk_find_browser((GtkWidget *)(intptr_t)strada_to_int(b));
+#ifdef SGTK_HAS_WEBKIT6
+        if (node && node->web) webkit_web_view_reload(WEBKIT_WEB_VIEW(node->web));
+#else
+        (void)node;
+#endif
+    }
+}
+
+func browser_get_url(int $b) str {
+    my str $res = "";
+    __C__ {
+        StradaGtkBrowserNode *node = sgtk_find_browser((GtkWidget *)(intptr_t)strada_to_int(b));
+        const char *u = (node && node->url) ? node->url : "";
+#ifdef SGTK_HAS_WEBKIT6
+        if (node && node->web) {
+            const char *wu = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(node->web));
+            if (wu && wu[0]) u = wu;
+        }
+#endif
+        res = strada_new_str(u);
+    }
+    return $res;
 }

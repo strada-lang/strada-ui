@@ -629,3 +629,35 @@ func save_file_dialog(int $win, scalar $cb) void {
         $cb->("" . $p);
     }
 }
+
+func new_browser(str $url, int $height) int {
+    return libui::new_browser($url, $height);
+}
+
+func browser_load_url(int $b, str $url) void {
+    libui::browser_load_url($b, $url);
+}
+
+func browser_set_html(int $b, str $html) void {
+    libui::browser_set_html($b, $html);
+}
+
+func browser_eval_js(int $b, str $js) void {
+    libui::browser_eval_js($b, $js);
+}
+
+func browser_go_back(int $b) void {
+    libui::browser_go_back($b);
+}
+
+func browser_go_forward(int $b) void {
+    libui::browser_go_forward($b);
+}
+
+func browser_reload(int $b) void {
+    libui::browser_reload($b);
+}
+
+func browser_get_url(int $b) str {
+    return libui::browser_get_url($b);
+}

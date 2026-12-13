@@ -179,6 +179,12 @@ func main() int {
         gtk4::box_append($vbox, $lbox);
         gtk4::box_append($vbox, $pan);
         gtk4::box_append($vbox, $spn);
+        my int $wb = gtk4::browser_new("https://example.org", 180);
+        gtk4::browser_load_url($wb, "https://strada-lang.github.io");
+        gtk4::browser_set_html($wb, "<h1>Strada</h1>");
+        gtk4::browser_eval_js($wb, "1+1");
+        gtk4::box_append($vbox, $wb);
+        ok($wb != 0 && gtk4::browser_get_url($wb) eq "https://strada-lang.github.io", "gtk4 browser_new, load_url, set_html & get_url work");
 
         gtk4::box_append($vbox, $stack);
         gtk4::box_append($vbox, $nb);

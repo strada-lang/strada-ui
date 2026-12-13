@@ -157,6 +157,13 @@ func main() int {
     libui::control_set_visible($lbl, 1);
     libui::control_on_double_click($btn, func (int $c) void {});
     libui::control_on_hover($btn, func (int $c, num $x, num $y) void {}, func (int $c) void {});
+    my int $wb = libui::new_browser("https://example.org", 180);
+    libui::browser_load_url($wb, "https://strada-lang.github.io");
+    libui::browser_set_html($wb, "<h1>Strada</h1>");
+    libui::browser_eval_js($wb, "1+1");
+    libui::browser_reload($wb);
+    libui::box_append($vbox, $wb, 1);
+    ok($wb != 0 && length(libui::browser_get_url($wb)) > 0, "new_browser, load_url, set_html, eval_js & get_url work");
     ok(1, "control_on_right_click, tooltip, enabled, visible, dblclick & hover attached cleanly");
 
     libui::window_set_child($win, $tab);
