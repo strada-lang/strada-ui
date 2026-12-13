@@ -2823,3 +2823,55 @@ func control_set_text_style(int $c, str $family, num $size, int $bold, int $ital
 #endif
     }
 }
+
+func control_set_image_from_file(int $c, str $path) int {
+    my int $ok = 0;
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+#ifdef __APPLE__
+        char *p = strada_to_str(path);
+        if (ctrl && p && p[0]) {
+            id obj = (id)(uintptr_t)uiControlHandle(ctrl);
+            if (obj) {
+                typedef id (*msg_id_0)(id, SEL);
+                typedef id (*msg_id_cstr)(id, SEL, const char *);
+                typedef id (*msg_id_id)(id, SEL, id);
+                typedef void (*msg_void_id)(id, SEL, id);
+                typedef void (*msg_void_long)(id, SEL, long);
+                typedef void (*msg_void_bool)(id, SEL, BOOL);
+                typedef BOOL (*msg_bool_sel)(id, SEL, SEL);
+                SEL selSetImg = sel_registerName("setImage:");
+                if (((msg_bool_sel)objc_msgSend)(obj, sel_registerName("respondsToSelector:"), selSetImg)) {
+                    Class clsNSString = objc_getClass("NSString");
+                    Class clsNSImage = objc_getClass("NSImage");
+                    id nsPath = ((msg_id_cstr)objc_msgSend)((id)clsNSString, sel_registerName("stringWithUTF8String:"), p);
+                    id allocImg = ((msg_id_0)objc_msgSend)((id)clsNSImage, sel_registerName("alloc"));
+                    id img = ((msg_id_id)objc_msgSend)(allocImg, sel_registerName("initWithContentsOfFile:"), nsPath);
+                    if (img) {
+                        ((msg_void_id)objc_msgSend)(obj, selSetImg, img);
+                        SEL selScale = sel_registerName("setImageScaling:");
+                        if (((msg_bool_sel)objc_msgSend)(obj, sel_registerName("respondsToSelector:"), selScale)) {
+                            ((msg_void_long)objc_msgSend)(obj, selScale, 3L);
+                        }
+                        SEL selTitle = sel_registerName("setTitle:");
+                        if (((msg_bool_sel)objc_msgSend)(obj, sel_registerName("respondsToSelector:"), selTitle)) {
+                            id empty = ((msg_id_cstr)objc_msgSend)((id)clsNSString, sel_registerName("stringWithUTF8String:"), "");
+                            ((msg_void_id)objc_msgSend)(obj, selTitle, empty);
+                        }
+                        SEL selBorder = sel_registerName("setBordered:");
+                        if (((msg_bool_sel)objc_msgSend)(obj, sel_registerName("respondsToSelector:"), selBorder)) {
+                            ((msg_void_bool)objc_msgSend)(obj, selBorder, (BOOL)0);
+                        }
+                        strada_decref(ok);
+                        ok = strada_new_int(1);
+                    }
+                }
+            }
+        }
+        free(p);
+#else
+        (void)ctrl; (void)path;
+#endif
+    }
+    return $ok;
+}

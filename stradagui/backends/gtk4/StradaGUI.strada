@@ -9,6 +9,8 @@ use gtk4;
 
 our int $g_app = 0;
 our int $g_win = 0;
+our hash %g_combo_entry = ();
+our hash %g_listbox = ();
 
 func backend() str {
     return "gtk4";
@@ -426,4 +428,139 @@ func widget_set_text_style(int $w, str $family, num $size, int $bold, int $itali
     }
     if ($align == 1) { gtk4::widget_set_halign($w, gtk4::ALIGN_CENTER()); }
     elsif ($align == 2) { gtk4::widget_set_halign($w, gtk4::ALIGN_END()); }
+}
+
+func new_image(str $path, str $alt) int {
+    if (length(trim($path)) > 0) {
+        return gtk4::picture_new_for_filename($path);
+    }
+    return gtk4::image_new_from_icon_name("image-x-generic");
+}
+
+func new_spinner(int $active) int {
+    my int $s = gtk4::spinner_new();
+    if ($active != 0) { gtk4::spinner_start($s); }
+    return $s;
+}
+
+func spinner_set_active(int $s, int $active) void {
+    if ($active != 0) { gtk4::spinner_start($s); }
+    else { gtk4::spinner_stop($s); }
+}
+
+func new_combobox(scalar $options) int {
+    my int $hb = gtk4::box_new(gtk4::ORIENTATION_HORIZONTAL(), 4);
+    my int $ent = gtk4::entry_new();
+    gtk4::widget_set_hexpand($ent, 1);
+    my int $dd = gtk4::drop_down_new_from_strings($options);
+    gtk4::drop_down_on_selected($dd, func (int $d) void {
+        my str $sel = gtk4::drop_down_get_selected_string($d);
+        if (length($sel) > 0) {
+            gtk4::editable_set_text($ent, $sel);
+        }
+    });
+    gtk4::box_append($hb, $ent);
+    gtk4::box_append($hb, $dd);
+    $g_combo_entry{"" . $hb} = $ent;
+    return $hb;
+}
+
+func combobox_get_text(int $c) str {
+    my int $ent = int($g_combo_entry{"" . $c} // $c);
+    return gtk4::editable_get_text($ent);
+}
+
+func combobox_set_text(int $c, str $txt) void {
+    my int $ent = int($g_combo_entry{"" . $c} // $c);
+    gtk4::editable_set_text($ent, $txt);
+}
+
+func combobox_on_changed(int $c, scalar $cb) void {
+    my int $ent = int($g_combo_entry{"" . $c} // $c);
+    gtk4::entry_on_changed($ent, $cb);
+}
+
+func new_listbox(scalar $items) int {
+    my int $sw = gtk4::scrolled_window_new();
+    gtk4::scrolled_window_set_min_content_height($sw, 110);
+    my int $lb = gtk4::list_box_new();
+    if (defined($items)) {
+        my int $n = size($items);
+        for (my int $i = 0; $i < $n; $i = $i + 1) {
+            my int $lbl = gtk4::label_new("" . $items->[$i]);
+            gtk4::label_set_xalign($lbl, 0.0);
+            gtk4::list_box_append($lb, $lbl);
+        }
+    }
+    gtk4::scrolled_window_set_child($sw, $lb);
+    $g_listbox{"" . $sw} = $lb;
+    return $sw;
+}
+
+func listbox_on_selected(int $lb, scalar $cb) void {
+    my int $real = int($g_listbox{"" . $lb} // $lb);
+    gtk4::list_box_on_row_selected($real, func (int $box, int $row) void {
+        if ($row != 0 && defined($cb)) {
+            $cb->($box, gtk4::list_box_row_get_index($row));
+        }
+    });
+}
+
+func new_font_picker() int {
+    return gtk4::font_button_new();
+}
+
+func font_picker_get_font(int $f) str {
+    return gtk4::font_button_get_font($f);
+}
+
+func font_picker_on_changed(int $f, scalar $cb) void {
+    gtk4::font_button_on_changed($f, $cb);
+}
+
+func new_datetime_picker() int {
+    my int $e = gtk4::entry_new();
+    gtk4::entry_set_placeholder_text($e, "YYYY-MM-DD HH:MM");
+    return $e;
+}
+
+func datetime_picker_on_changed(int $d, scalar $cb) void {
+    gtk4::entry_on_changed($d, $cb);
+}
+
+func new_toggle_button(str $label, int $active) int {
+    my int $t = gtk4::toggle_button_new_with_label($label);
+    if ($active != 0) { gtk4::toggle_button_set_active($t, 1); }
+    return $t;
+}
+
+func toggle_button_get_active(int $t) int {
+    return gtk4::toggle_button_get_active($t);
+}
+
+func toggle_button_set_active(int $t, int $active) void {
+    gtk4::toggle_button_set_active($t, $active != 0 ? 1 : 0);
+}
+
+func toggle_button_on_toggled(int $t, scalar $cb) void {
+    gtk4::toggle_button_on_toggled($t, $cb);
+}
+
+func new_expander(str $title, int $expanded, int $child) int {
+    my int $ex = gtk4::expander_new($title);
+    gtk4::expander_set_expanded($ex, $expanded != 0 ? 1 : 0);
+    gtk4::expander_set_child($ex, $child);
+    return $ex;
+}
+
+func new_split(int $start_child, int $end_child, int $pos) int {
+    my int $p = gtk4::paned_new(gtk4::ORIENTATION_HORIZONTAL());
+    gtk4::paned_set_start_child($p, $start_child);
+    gtk4::paned_set_end_child($p, $end_child);
+    if ($pos > 0) { gtk4::paned_set_position($p, $pos); }
+    return $p;
+}
+
+func open_file_dialog(int $win, scalar $cb) void {
+    gtk4::file_dialog_open($win, "Open File", $cb);
 }

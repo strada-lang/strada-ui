@@ -134,6 +134,20 @@ func main() int {
     libui::box_append($vbox, $se, 0);
     ok($dp != 0 && $tp != 0 && $se != 0 && $grp != 0, "new_date_picker/time_picker/search_entry/group created");
 
+    # Extended widgets: editable combobox, date_time_picker, font_button, image button helper
+    my int $ecb = libui::new_editable_combobox();
+    libui::editable_combobox_append($ecb, "Option 1");
+    libui::editable_combobox_set_text($ecb, "Custom Choice");
+    my int $dtp = libui::new_date_time_picker();
+    my int $fb = libui::new_font_button();
+    my int $img_btn = libui::new_button("[Image]");
+    my int $img_rc = libui::control_set_image_from_file($img_btn, "/nonexistent_strada_img.png");
+    libui::box_append($vbox, $ecb, 0);
+    libui::box_append($vbox, $dtp, 0);
+    libui::box_append($vbox, $fb, 0);
+    libui::box_append($vbox, $img_btn, 0);
+    ok($ecb != 0 && libui::editable_combobox_text($ecb) eq "Custom Choice" && $dtp != 0 && $fb != 0 && $img_rc == 0, "editable_combobox, date_time_picker, font_button & control_set_image_from_file");
+
     libui::window_set_child($win, $tab);
 
     # Register & replace callback + queue_main round-trip

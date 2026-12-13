@@ -149,9 +149,31 @@ func main() int {
 
         my int $lnk = gtk4::link_button_new("https://strada-lang.github.io", "Strada Docs");
         ok($lnk != 0, "link_button_new created");
+
+        my int $exp = gtk4::expander_new("More Options");
+        gtk4::expander_set_child($exp, gtk4::label_new("Hidden body"));
+        gtk4::expander_set_expanded($exp, 1);
+        ok($exp != 0 && gtk4::expander_get_expanded($exp) == 1, "expander_new / set_expanded / get_expanded");
+
+        my int $fbtn = gtk4::font_button_new();
+        gtk4::font_button_on_changed($fbtn, func (int $fb) void {});
+        my int $lbox = gtk4::list_box_new();
+        gtk4::list_box_append($lbox, gtk4::label_new("Row 1"));
+        my int $pan = gtk4::paned_new(gtk4::ORIENTATION_HORIZONTAL());
+        gtk4::paned_set_start_child($pan, gtk4::label_new("Left"));
+        gtk4::paned_set_end_child($pan, gtk4::label_new("Right"));
+        my int $spn = gtk4::spinner_new();
+        gtk4::spinner_start($spn);
+        ok($fbtn != 0 && $lbox != 0 && $pan != 0 && $spn != 0, "font_button, list_box, paned, spinner created");
+
         gtk4::box_append($vbox, $cal);
         gtk4::box_append($vbox, $cbtn);
         gtk4::box_append($vbox, $lnk);
+        gtk4::box_append($vbox, $exp);
+        gtk4::box_append($vbox, $fbtn);
+        gtk4::box_append($vbox, $lbox);
+        gtk4::box_append($vbox, $pan);
+        gtk4::box_append($vbox, $spn);
 
         gtk4::box_append($vbox, $stack);
         gtk4::box_append($vbox, $nb);

@@ -9,6 +9,9 @@ use libui;
 
 our int $g_win = 0;
 our int $g_closed = 0;
+our hash %g_toggles = ();
+our hash %g_toggle_lbls = ();
+our hash %g_toggle_cbs = ();
 
 func backend() str {
     return "libui";
@@ -412,4 +415,160 @@ func group_set_child(int $g, int $child) void {
 func widget_set_text_style(int $w, str $family, num $size, int $bold, int $italic,
                            num $r, num $g, num $b, int $use_color, int $align) void {
     libui::control_set_text_style($w, $family, $size, $bold, $italic, $r, $g, $b, $use_color, $align);
+}
+
+func new_image(str $path, str $alt) int {
+    my int $b = libui::new_button(length($alt) > 0 ? $alt : "[Image]");
+    if (length(trim($path)) > 0) {
+        libui::control_set_image_from_file($b, $path);
+    }
+    return $b;
+}
+
+func new_spinner(int $active) int {
+    my int $p = libui::new_progress_bar();
+    libui::progress_bar_set_value($p, $active != 0 ? -1 : 0);
+    return $p;
+}
+
+func spinner_set_active(int $s, int $active) void {
+    libui::progress_bar_set_value($s, $active != 0 ? -1 : 0);
+}
+
+func new_combobox(scalar $options) int {
+    my int $cb = libui::new_editable_combobox();
+    if (defined($options)) {
+        my int $n = size($options);
+        for (my int $i = 0; $i < $n; $i = $i + 1) {
+            libui::editable_combobox_append($cb, "" . $options->[$i]);
+        }
+    }
+    return $cb;
+}
+
+func combobox_get_text(int $c) str {
+    return libui::editable_combobox_text($c);
+}
+
+func combobox_set_text(int $c, str $txt) void {
+    libui::editable_combobox_set_text($c, $txt);
+}
+
+func combobox_on_changed(int $c, scalar $cb) void {
+    libui::editable_combobox_on_changed($c, $cb);
+}
+
+func new_listbox(scalar $items) int {
+    my int $t = libui::new_table(["Items"], 0);
+    libui::table_set_header_visible($t, 0);
+    if (defined($items)) {
+        my int $n = size($items);
+        for (my int $i = 0; $i < $n; $i = $i + 1) {
+            libui::table_append_row($t, ["" . $items->[$i]]);
+        }
+    }
+    return $t;
+}
+
+func listbox_on_selected(int $lb, scalar $cb) void {
+    libui::table_on_row_clicked($lb, $cb);
+}
+
+func new_font_picker() int {
+    return libui::new_font_button();
+}
+
+func font_picker_get_font(int $f) str {
+    my scalar $fd = libui::font_button_font($f);
+    if (!defined($fd)) { return ""; }
+    return ("" . ($fd->{"family"} // "")) . " " . int($fd->{"size"} // 13);
+}
+
+func font_picker_on_changed(int $f, scalar $cb) void {
+    libui::font_button_on_changed($f, $cb);
+}
+
+func new_datetime_picker() int {
+    return libui::new_date_time_picker();
+}
+
+func datetime_picker_on_changed(int $d, scalar $cb) void {
+    libui::date_time_picker_on_changed($d, $cb);
+}
+
+func new_toggle_button(str $label, int $active) int {
+    my str $txt = ($active != 0 ? "✓ " : "○ ") . $label;
+    my int $b = libui::new_button($txt);
+    my str $k = "" . $b;
+    $g_toggles{$k} = $active != 0 ? 1 : 0;
+    $g_toggle_lbls{$k} = $label;
+    libui::button_on_clicked($b, func (int $btn) void {
+        my str $bk = "" . $btn;
+        my int $cur = int($g_toggles{$bk} // 0);
+        my int $nxt = $cur != 0 ? 0 : 1;
+        $g_toggles{$bk} = $nxt;
+        my str $lbl = "" . ($g_toggle_lbls{$bk} // "Toggle");
+        libui::button_set_text($btn, ($nxt != 0 ? "✓ " : "○ ") . $lbl);
+        if (exists(\%g_toggle_cbs, $bk) && defined($g_toggle_cbs{$bk})) {
+            $g_toggle_cbs{$bk}->($btn);
+        }
+    });
+    return $b;
+}
+
+func toggle_button_get_active(int $t) int {
+    return int($g_toggles{"" . $t} // 0);
+}
+
+func toggle_button_set_active(int $t, int $active) void {
+    my str $k = "" . $t;
+    my int $a = $active != 0 ? 1 : 0;
+    $g_toggles{$k} = $a;
+    my str $lbl = "" . ($g_toggle_lbls{$k} // "Toggle");
+    libui::button_set_text($t, ($a != 0 ? "✓ " : "○ ") . $lbl);
+}
+
+func toggle_button_on_toggled(int $t, scalar $cb) void {
+    $g_toggle_cbs{"" . $t} = $cb;
+}
+
+func new_expander(str $title, int $expanded, int $child) int {
+    my int $box = libui::new_vertical_box();
+    libui::box_set_padded($box, 1);
+    my int $hdr = libui::new_button(($expanded != 0 ? "▾ " : "▸ ") . $title);
+    my int $body = libui::new_vertical_box();
+    libui::box_append($body, $child, 1);
+    if ($expanded == 0) {
+        libui::control_hide($body);
+    }
+    my hash %est = ("exp" => ($expanded != 0 ? 1 : 0), "title" => $title, "body" => $body);
+    libui::button_on_clicked($hdr, func (int $b) void {
+        $est{"exp"} = int($est{"exp"}) != 0 ? 0 : 1;
+        if (int($est{"exp"}) != 0) {
+            libui::control_show($est{"body"});
+            libui::button_set_text($b, "▾ " . $est{"title"});
+        } else {
+            libui::control_hide($est{"body"});
+            libui::button_set_text($b, "▸ " . $est{"title"});
+        }
+    });
+    libui::box_append($box, $hdr, 0);
+    libui::box_append($box, $body, 1);
+    return $box;
+}
+
+func new_split(int $start_child, int $end_child, int $pos) int {
+    my int $hb = libui::new_horizontal_box();
+    libui::box_set_padded($hb, 1);
+    libui::box_append($hb, $start_child, 1);
+    libui::box_append($hb, libui::new_vertical_separator(), 0);
+    libui::box_append($hb, $end_child, 1);
+    return $hb;
+}
+
+func open_file_dialog(int $win, scalar $cb) void {
+    my scalar $p = libui::open_file($win);
+    if (defined($p) && length("" . $p) > 0 && defined($cb)) {
+        $cb->("" . $p);
+    }
 }

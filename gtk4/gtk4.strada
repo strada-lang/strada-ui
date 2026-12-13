@@ -2840,3 +2840,85 @@ func link_button_new(str $uri, str $label) int {
     }
     return $ret;
 }
+
+func expander_new(str $label) int {
+    my int $ret = 0;
+    __C__ {
+        char *l = strada_to_str(label);
+        GtkWidget *w = gtk_expander_new(l ? l : "Details");
+        free(l);
+        ret = strada_new_int((int64_t)(intptr_t)w);
+    }
+    return $ret;
+}
+
+func expander_set_child(int $e, int $child) void {
+    __C__ {
+        GtkExpander *ex = GTK_EXPANDER((GtkWidget *)(intptr_t)strada_to_int(e));
+        GtkWidget *c = (GtkWidget *)(intptr_t)strada_to_int(child);
+        if (ex) gtk_expander_set_child(ex, c);
+    }
+}
+
+func expander_set_expanded(int $e, int $expanded) void {
+    __C__ {
+        GtkExpander *ex = GTK_EXPANDER((GtkWidget *)(intptr_t)strada_to_int(e));
+        if (ex) gtk_expander_set_expanded(ex, strada_to_int(expanded) ? TRUE : FALSE);
+    }
+}
+
+func expander_get_expanded(int $e) int {
+    my int $ret = 0;
+    __C__ {
+        GtkExpander *ex = GTK_EXPANDER((GtkWidget *)(intptr_t)strada_to_int(e));
+        if (ex && gtk_expander_get_expanded(ex)) {
+            strada_decref(ret);
+            ret = strada_new_int(1);
+        }
+    }
+    return $ret;
+}
+
+func font_button_new() int {
+    my int $ret = 0;
+    __C__ {
+        GtkFontDialog *dlg = gtk_font_dialog_new();
+        GtkWidget *w = gtk_font_dialog_button_new(dlg);
+        ret = strada_new_int((int64_t)(intptr_t)w);
+    }
+    return $ret;
+}
+
+func font_button_get_font(int $btn) str {
+    my str $res = "";
+    __C__ {
+        GtkFontDialogButton *fb = GTK_FONT_DIALOG_BUTTON((GtkWidget *)(intptr_t)strada_to_int(btn));
+        if (fb) {
+            PangoFontDescription *desc = gtk_font_dialog_button_get_font_desc(fb);
+            if (desc) {
+                char *s = pango_font_description_to_string(desc);
+                if (s) {
+                    strada_decref(res);
+                    res = strada_new_str(s);
+                    g_free(s);
+                }
+            }
+        }
+    }
+    return $res;
+}
+
+func font_button_on_changed(int $btn, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        gpointer obj = (gpointer)(intptr_t)strada_to_int(btn);
+        if (obj && !sgtk_is_undef(cb)) {
+            strada_incref(cb);
+            gulong id = g_signal_connect_data(G_OBJECT(obj), "notify::font-desc",
+                                              G_CALLBACK(sgtk_tramp_notify),
+                                              cb, sgtk_destroy_closure, (GConnectFlags)0);
+            ret = strada_new_int((int64_t)id);
+        }
+    }
+    return $ret;
+}

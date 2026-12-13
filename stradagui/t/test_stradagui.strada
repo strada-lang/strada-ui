@@ -122,6 +122,32 @@ func main() int {
         StradaGUI::box_append($vbox, $grp, 0);
         ok($tp != 0 && $se != 0 && $lk != 0 && $grp != 0, "StradaGUI time/search/link/group created");
 
+        # Extended widgets: image, spinner, combobox, listbox, font_picker, datetime_picker, toggle_button, expander, split
+        my int $img = StradaGUI::new_image("", "Alt");
+        my int $spn_act = StradaGUI::new_spinner(1);
+        StradaGUI::spinner_set_active($spn_act, 0);
+        my int $cmb = StradaGUI::new_combobox(["One", "Two"]);
+        StradaGUI::combobox_set_text($cmb, "Custom");
+        ok(StradaGUI::combobox_get_text($cmb) eq "Custom", "StradaGUI combobox_set_text / get_text");
+        my int $lbox = StradaGUI::new_listbox(["Item A", "Item B"]);
+        my int $fp = StradaGUI::new_font_picker();
+        my int $dtp = StradaGUI::new_datetime_picker();
+        my int $tog = StradaGUI::new_toggle_button("Pin", 0);
+        StradaGUI::toggle_button_set_active($tog, 1);
+        ok(StradaGUI::toggle_button_get_active($tog) == 1, "StradaGUI toggle_button_set_active / get_active");
+        my int $exp = StradaGUI::new_expander("Advanced", 0, StradaGUI::new_label("Inner"));
+        my int $spl = StradaGUI::new_split(StradaGUI::new_label("L"), StradaGUI::new_label("R"), 150);
+        ok($img != 0 && $spn_act != 0 && $lbox != 0 && $fp != 0 && $dtp != 0 && $exp != 0 && $spl != 0, "StradaGUI image/spinner/listbox/font/datetime/expander/split created");
+        StradaGUI::box_append($vbox, $img, 0);
+        StradaGUI::box_append($vbox, $spn_act, 0);
+        StradaGUI::box_append($vbox, $cmb, 0);
+        StradaGUI::box_append($vbox, $lbox, 0);
+        StradaGUI::box_append($vbox, $fp, 0);
+        StradaGUI::box_append($vbox, $dtp, 0);
+        StradaGUI::box_append($vbox, $tog, 0);
+        StradaGUI::box_append($vbox, $exp, 0);
+        StradaGUI::box_append($vbox, $spl, 0);
+
         StradaGUI::window_set_child($win, $tabs);
 
         StradaGUI::queue_main(func () void {
