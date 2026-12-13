@@ -67,6 +67,14 @@ func window_set_child(int $win, int $child) void {
     libui::window_set_child($win, $child);
 }
 
+func window_set_fullscreen(int $win, int $fs) void {
+    libui::window_set_fullscreen($win, $fs ? 1 : 0);
+}
+
+func window_is_fullscreen(int $win) int {
+    return libui::window_fullscreen($win);
+}
+
 func window_close(int $win) void {
     if ($win == $g_win && $g_win != 0) {
         $g_closed = 1;

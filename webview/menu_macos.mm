@@ -226,3 +226,23 @@ extern "C" int swv_app_set_icon(const char *path) {
         return 1;
     }
 }
+
+extern "C" int swv_window_is_fullscreen(void *win_ptr) {
+    if (!win_ptr) return 0;
+    @autoreleasepool {
+        NSWindow *nswin = (NSWindow *)win_ptr;
+        return ([nswin styleMask] & NSWindowStyleMaskFullScreen) ? 1 : 0;
+    }
+}
+
+extern "C" void swv_window_set_fullscreen(void *win_ptr, int fs) {
+    if (!win_ptr) return;
+    @autoreleasepool {
+        NSWindow *nswin = (NSWindow *)win_ptr;
+        int want = fs ? 1 : 0;
+        int cur = ([nswin styleMask] & NSWindowStyleMaskFullScreen) ? 1 : 0;
+        if (cur != want) {
+            [nswin toggleFullScreen:nil];
+        }
+    }
+}

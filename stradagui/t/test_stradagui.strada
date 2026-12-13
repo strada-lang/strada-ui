@@ -157,7 +157,8 @@ func main() int {
         StradaGUI::widget_set_visible($lbl, 1);
         StradaGUI::widget_on_double_click($btn, func (int $w) void {});
         StradaGUI::widget_on_hover($btn, func (int $w, num $x, num $y) void {}, func (int $w) void {});
-        ok(1, "StradaGUI right-click, tooltip, enabled, visible, dblclick & hover attached");
+        StradaGUI::window_set_fullscreen($win, 0);
+        ok(StradaGUI::window_is_fullscreen($win) == 0, "StradaGUI right-click, tooltip, enabled, visible, dblclick, hover & fullscreen attached");
 
         StradaGUI::window_set_child($win, $tabs);
 

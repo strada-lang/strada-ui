@@ -176,6 +176,8 @@ extern void swv_menu_add_item(const char *title, const char *action_id,
                               const char *key_equiv, unsigned int mods);
 extern void swv_menu_commit(void);
 extern int swv_app_set_icon(const char *path);
+extern int swv_window_is_fullscreen(void *win_ptr);
+extern void swv_window_set_fullscreen(void *win_ptr, int fs);
 
 static StradaValue *swv_menu_cb = NULL;
 
@@ -663,4 +665,24 @@ func set_icon(int $w, str $icon_path) int {
         ret = strada_new_int(ok ? 1 : 0);
     }
     return $ret;
+}
+
+func is_fullscreen(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            ret = strada_new_int(swv_window_is_fullscreen(webview_get_window(wv)) ? 1 : 0);
+        }
+    }
+    return $ret;
+}
+
+func set_fullscreen(int $w, int $fs) void {
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            swv_window_set_fullscreen(webview_get_window(wv), (int)strada_to_int(fs));
+        }
+    }
 }

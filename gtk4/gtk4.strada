@@ -890,6 +890,15 @@ func window_unfullscreen(int $w) void {
     }
 }
 
+func window_is_fullscreen(int $w) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWindow *win = (GtkWindow *)(intptr_t)strada_to_int(w);
+        if (win) ret = strada_new_int(gtk_window_is_fullscreen(win) ? 1 : 0);
+    }
+    return $ret;
+}
+
 func window_on_close_request(int $w, scalar $cb) int {
     return gtk4::signal_connect_bool($w, "close-request", $cb);
 }

@@ -12,3 +12,5 @@ extern "C" void swv_menu_add_item(const char *title, const char *action_id,
 }
 extern "C" void swv_menu_commit(void) {}
 extern "C" int swv_app_set_icon(const char *path) { (void)path; return 0; }
+extern "C" int swv_window_is_fullscreen(void *win_ptr) { (void)win_ptr; return 0; }
+extern "C" void swv_window_set_fullscreen(void *win_ptr, int fs) { (void)win_ptr; (void)fs; }

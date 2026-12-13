@@ -72,6 +72,18 @@ func window_set_child(int $win, int $child) void {
     gtk4::window_set_child($win, $child);
 }
 
+func window_set_fullscreen(int $win, int $fs) void {
+    if ($fs) {
+        gtk4::window_fullscreen($win);
+    } else {
+        gtk4::window_unfullscreen($win);
+    }
+}
+
+func window_is_fullscreen(int $win) int {
+    return gtk4::window_is_fullscreen($win);
+}
+
 func window_close(int $win) void {
     if ($win == $g_win) {
         $g_win = 0;
