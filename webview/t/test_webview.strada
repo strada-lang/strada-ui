@@ -51,6 +51,16 @@ func main() int {
         return "true";
     }) == WebView::ERROR_OK(), "bind_sync succeeded");
 
+    # Shortcut parser (must split on escaped '\+', not invalid '+' regex)
+    my scalar $sc_c = WebView::_parse_shortcut("Cmd+C");
+    ok("" . $sc_c->{"key"} eq "c" && int($sc_c->{"mods"}) == 1, "_parse_shortcut Cmd+C => key c, mods 1");
+    my scalar $sc_v = WebView::_parse_shortcut("Cmd+V");
+    ok("" . $sc_v->{"key"} eq "v" && int($sc_v->{"mods"}) == 1, "_parse_shortcut Cmd+V => key v, mods 1");
+    my scalar $sc_z = WebView::_parse_shortcut("Shift+Cmd+Z");
+    ok("" . $sc_z->{"key"} eq "z" && int($sc_z->{"mods"}) == 3, "_parse_shortcut Shift+Cmd+Z => key z, mods 3");
+    my scalar $sc_f12 = WebView::_parse_shortcut("Opt+F12");
+    ok("" . $sc_f12->{"key"} eq "f12" && int($sc_f12->{"mods"}) == 4, "_parse_shortcut Opt+F12 => key f12, mods 4");
+
     # Native macOS menu bar & activation (no-op stubs on non-macOS)
     my array @menus = (
         { "title" => "File", "items" => [

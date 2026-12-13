@@ -564,7 +564,7 @@ func _parse_shortcut(str $sc) scalar {
     if (length($raw) == 0) {
         return { "key" => "", "mods" => 0 };
     }
-    my array @parts = split("+", $raw);
+    my array @parts = split("\\+", $raw);
     my int $n = size(@parts);
     my int $mods = 0;
     my str $key = "";

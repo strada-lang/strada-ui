@@ -151,6 +151,17 @@ extern "C" void swv_menu_add_item(const char *title, const char *action_id,
         NSString *t = title ? [NSString stringWithUTF8String:title] : @"Item";
         NSString *act = action_id ? [NSString stringWithUTF8String:action_id] : @"";
         NSString *ke = key_equiv ? [NSString stringWithUTF8String:key_equiv] : @"";
+        if (([ke length] == 2 || [ke length] == 3) && ([ke characterAtIndex:0] == 'f' || [ke characterAtIndex:0] == 'F')) {
+            BOOL digits = YES;
+            for (NSUInteger idx = 1; idx < [ke length]; idx++) {
+                unichar ch = [ke characterAtIndex:idx];
+                if (ch < '0' || ch > '9') { digits = NO; break; }
+            }
+            int fnum = digits ? atoi([[ke substringFromIndex:1] UTF8String]) : 0;
+            if (fnum >= 1 && fnum <= 12) {
+                ke = [NSString stringWithFormat:@"%C", (unichar)(NSF1FunctionKey + (fnum - 1))];
+            }
+        }
 
         SEL sel = nil;
         id target = g_menu_target;
