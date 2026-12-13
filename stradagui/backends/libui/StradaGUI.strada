@@ -12,6 +12,7 @@ our int $g_closed = 0;
 our hash %g_toggles = ();
 our hash %g_toggle_lbls = ();
 our hash %g_toggle_cbs = ();
+our scalar $g_on_closing = undef;
 
 func backend() str {
     return "libui";
@@ -20,10 +21,17 @@ func backend() str {
 func run_app(str $app_id, str $title, int $w, int $h, scalar $on_ready) int {
     libui::init_or_die();
     $g_closed = 0;
+    $g_on_closing = undef;
     my int $win = libui::new_window($title, $w, $h, 0);
     $g_win = $win;
     libui::window_set_margined($win, 1);
     libui::window_on_closing($win, func (int $wd) int {
+        if (defined($g_on_closing)) {
+            my int $allow = int($g_on_closing->($wd));
+            if ($allow == 0) {
+                return 0;
+            }
+        }
         $g_closed = 1;
         $g_win = 0;
         libui::quit();
@@ -37,6 +45,7 @@ func run_app(str $app_id, str $title, int $w, int $h, scalar $on_ready) int {
     libui::control_show($win);
     libui::run();
 
+    $g_on_closing = undef;
     if ($g_closed == 0 && $g_win != 0) {
         libui::control_destroy($g_win);
         $g_win = 0;
@@ -52,6 +61,10 @@ func quit() void {
 
 func queue_main(scalar $cb) void {
     libui::queue_main($cb);
+}
+
+func timer(int $ms, scalar $cb) void {
+    libui::timer($ms > 0 ? $ms : 16, $cb);
 }
 
 # Window & Dialogs
@@ -82,6 +95,10 @@ func window_close(int $win) void {
     }
     libui::control_destroy($win);
     libui::quit();
+}
+
+func window_on_closing(int $win, scalar $cb) void {
+    $g_on_closing = $cb;
 }
 
 func alert(int $win, str $title, str $message) void {
@@ -660,4 +677,89 @@ func browser_reload(int $b) void {
 
 func browser_get_url(int $b) str {
     return libui::browser_get_url($b);
+}
+
+# Classic VB / WinForms Dialog & Runtime Control Helpers
+func window_set_resizable(int $win, int $res) void {
+    libui::window_set_resizeable($win, $res != 0 ? 1 : 0);
+}
+
+func window_center(int $win) void {
+    libui::window_center($win);
+}
+
+func window_set_accept_button(int $win, int $btn) void {
+    if ($btn != 0) {
+        libui::button_set_key_equivalent($btn, "\r");
+    }
+}
+
+func window_set_cancel_button(int $win, int $btn) void {
+    if ($btn != 0) {
+        libui::button_set_key_equivalent($btn, "\x1b");
+    }
+}
+
+func window_on_key_down(int $win, scalar $cb) void {
+    libui::window_on_key_down($win, $cb);
+}
+
+func widget_focus(int $w) void {
+    libui::control_focus($w);
+}
+
+func widget_set_image(int $w, str $path) void {
+    libui::control_set_image_from_file($w, $path);
+}
+
+func dropdown_append(int $d, str $item) void {
+    libui::combobox_append($d, $item);
+}
+
+func dropdown_clear(int $d) void {
+    libui::combobox_clear($d);
+}
+
+func listbox_append(int $lb, str $item) void {
+    libui::table_append_row($lb, [$item]);
+}
+
+func listbox_clear(int $lb) void {
+    libui::table_clear($lb);
+}
+
+func listbox_get_selected(int $lb) int {
+    return libui::table_selected_row($lb);
+}
+
+func listbox_set_selected(int $lb, int $idx) void {
+    libui::table_set_selected_row($lb, $idx);
+}
+
+func table_get_selected_row(int $t) int {
+    return libui::table_selected_row($t);
+}
+
+func new_treeview(str $title) int {
+    return libui::new_treeview($title);
+}
+
+func treeview_add_node(int $tv, str $node_id, str $label, int $depth) void {
+    libui::treeview_add_node($tv, $node_id, $label, $depth);
+}
+
+func treeview_clear(int $tv) void {
+    libui::treeview_clear($tv);
+}
+
+func treeview_selected_id(int $tv) str {
+    return libui::treeview_selected_id($tv);
+}
+
+func treeview_selected_index(int $tv) int {
+    return libui::treeview_selected_index($tv);
+}
+
+func treeview_on_selected(int $tv, scalar $cb) void {
+    libui::treeview_on_selected($tv, $cb);
 }

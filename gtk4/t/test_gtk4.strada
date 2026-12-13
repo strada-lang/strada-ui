@@ -186,6 +186,27 @@ func main() int {
         gtk4::box_append($vbox, $wb);
         ok($wb != 0 && gtk4::browser_get_url($wb) eq "https://strada-lang.github.io", "gtk4 browser_new, load_url, set_html & get_url work");
 
+        gtk4::drop_down_append($dd, "Delta");
+        gtk4::drop_down_set_selected($dd, 3);
+        ok(gtk4::drop_down_get_selected_string($dd) eq "Delta", "gtk4 drop_down_append works");
+        gtk4::drop_down_clear($dd);
+        gtk4::drop_down_append($dd, "Only");
+        ok(gtk4::drop_down_get_selected_string($dd) eq "Only", "gtk4 drop_down_clear works");
+        gtk4::list_box_append_text($lbox, "Row A");
+        gtk4::list_box_select_index($lbox, 0);
+        ok(gtk4::list_box_get_selected_index($lbox) == 0, "gtk4 list_box_append_text/select_index/get_selected_index work");
+        gtk4::window_set_default_widget($win, $btn);
+        gtk4::widget_on_key_pressed($win, func (int $wd, str $k) void {});
+        ok(1, "gtk4 window_set_default_widget & widget_on_key_pressed attached");
+
+        my int $tvw = gtk4::treeview_new();
+        gtk4::treeview_add_node($tvw, "root", "Root", 0);
+        gtk4::treeview_add_node($tvw, "leaf", "Leaf", 1);
+        gtk4::treeview_on_selected($tvw, func (int $t, str $nid, int $idx) void {});
+        gtk4::box_append($vbox, $tvw);
+        ok($tvw != 0 && gtk4::treeview_selected_index($tvw) == -1 && gtk4::treeview_selected_id($tvw) eq "", "gtk4 TreeView create/add_node/selected helpers work");
+        gtk4::treeview_clear($tvw);
+
         gtk4::box_append($vbox, $stack);
         gtk4::box_append($vbox, $nb);
         gtk4::box_append($vbox, $tbl);

@@ -170,11 +170,85 @@ typedef struct StradaUITableWrap {
     int num_cols;
     int num_rows;
     int row_cap;
+    int selected_row;
     char ***cells;
+    char **node_ids;
     struct StradaUITableWrap *next;
 } StradaUITableWrap;
 
 static StradaUITableWrap *sui_table_head = NULL;
+
+typedef struct StradaUIKeyNode {
+    uiWindow *win;
+    void *native_win;
+    StradaValue *cb;
+    struct StradaUIKeyNode *next;
+} StradaUIKeyNode;
+
+static StradaUIKeyNode *sui_key_head = NULL;
+#ifdef __APPLE__
+static id sui_key_monitor = NULL;
+typedef struct StradaBlockDesc {
+    unsigned long reserved;
+    unsigned long size;
+} StradaBlockDesc;
+typedef struct StradaBlockLiteral {
+    void *isa;
+    int flags;
+    int reserved;
+    void *invoke;
+    void *descriptor;
+} StradaBlockLiteral;
+static StradaBlockDesc sui_key_blk_desc = { 0, sizeof(StradaBlockLiteral) };
+static StradaBlockLiteral sui_key_blk = { NULL, (1 << 28), 0, NULL, &sui_key_blk_desc };
+static id sui_key_block_invoke(void *blk, id ev) {
+    (void)blk;
+    if (!ev) return ev;
+    typedef id (*msg_id_0)(id, SEL);
+    typedef unsigned short (*msg_ushort_0)(id, SEL);
+    typedef const char *(*msg_cstr_0)(id, SEL);
+    id ev_win = ((msg_id_0)objc_msgSend)(ev, sel_registerName("window"));
+    unsigned short kc = ((msg_ushort_0)objc_msgSend)(ev, sel_registerName("keyCode"));
+    const char *kstr = NULL;
+    if (kc == 36 || kc == 76) kstr = "Return";
+    else if (kc == 53) kstr = "Escape";
+    else if (kc == 48) kstr = "Tab";
+    else if (kc == 51) kstr = "BackSpace";
+    else if (kc == 123) kstr = "Left";
+    else if (kc == 124) kstr = "Right";
+    else if (kc == 125) kstr = "Down";
+    else if (kc == 126) kstr = "Up";
+    else {
+        id chars = ((msg_id_0)objc_msgSend)(ev, sel_registerName("charactersIgnoringModifiers"));
+        if (chars) kstr = ((msg_cstr_0)objc_msgSend)(chars, sel_registerName("UTF8String"));
+    }
+    StradaUIKeyNode *cur = sui_key_head;
+    while (cur) {
+        if (cur->cb && (!ev_win || cur->native_win == (void *)ev_win)) {
+            StradaValue *sv_w = strada_new_int((int64_t)(intptr_t)cur->win);
+            StradaValue *sv_k = strada_new_str(kstr ? kstr : "");
+            StradaValue *r = strada_closure_call2_pin(cur->cb, sv_w, sv_k);
+            if (r) strada_decref(r);
+            break;
+        }
+        cur = cur->next;
+    }
+    return ev;
+}
+#elif defined(SUI_HAS_GTK3)
+static gboolean sui_gtk_key_cb(GtkWidget *w, GdkEventKey *ev, gpointer data) {
+    (void)w;
+    StradaUIKeyNode *kn = (StradaUIKeyNode *)data;
+    if (kn && kn->cb && ev) {
+        const char *kname = gdk_keyval_name(ev->keyval);
+        StradaValue *sv_w = strada_new_int((int64_t)(intptr_t)kn->win);
+        StradaValue *sv_k = strada_new_str(kname ? kname : "");
+        StradaValue *r = strada_closure_call2_pin(kn->cb, sv_w, sv_k);
+        if (r) strada_decref(r);
+    }
+    return FALSE;
+}
+#endif
 
 /* Right-click / double-click / hover & popup context menu state */
 typedef struct StradaUIRClickNode {
@@ -791,9 +865,33 @@ static void sui_cb_clear_all(void) {
             }
             free(tc->cells);
         }
+        if (tc->node_ids) {
+            for (int r = 0; r < tc->num_rows; r++) {
+                free(tc->node_ids[r]);
+            }
+            free(tc->node_ids);
+        }
         free(tc);
         tc = next;
     }
+    StradaUIKeyNode *kc_node = sui_key_head;
+    sui_key_head = NULL;
+    while (kc_node) {
+        StradaUIKeyNode *next = kc_node->next;
+        if (kc_node->cb) strada_decref(kc_node->cb);
+        free(kc_node);
+        kc_node = next;
+    }
+#ifdef __APPLE__
+    if (sui_key_monitor) {
+        typedef void (*msg_void_id)(id, SEL, id);
+        Class clsEv = objc_getClass("NSEvent");
+        if (clsEv) {
+            ((msg_void_id)objc_msgSend)((id)clsEv, sel_registerName("removeMonitor:"), sui_key_monitor);
+        }
+        sui_key_monitor = NULL;
+    }
+#endif
     StradaUIRClickNode *rc = sui_rclick_head;
     sui_rclick_head = NULL;
     while (rc) {
@@ -844,7 +942,9 @@ static void sui_tramp_void_sender_int(void *sender, int val, void *data) {
 }
 
 static void sui_tbl_row_cb(uiTable *t, int row, void *data) {
-    sui_tramp_void_sender_int(t, row, data);
+    StradaUITableWrap *w = sui_table_find(t);
+    if (w) w->selected_row = row;
+    if (data) sui_tramp_void_sender_int(t, row, data);
 }
 
 static void sui_tbl_hdr_cb(uiTable *t, int col, void *data) {
@@ -3094,7 +3194,9 @@ func new_table(scalar $columns, int $editable) int {
             w->num_cols = ncols;
             w->num_rows = 0;
             w->row_cap = 0;
+            w->selected_row = -1;
             w->cells = NULL;
+            w->node_ids = NULL;
             w->handler.NumColumns = sui_tbl_num_columns;
             w->handler.ColumnType = sui_tbl_col_type;
             w->handler.NumRows = sui_tbl_num_rows;
@@ -3116,6 +3218,7 @@ func new_table(scalar $columns, int $editable) int {
             }
             w->next = sui_table_head;
             sui_table_head = w;
+            uiTableOnRowClicked(w->table, sui_tbl_row_cb, NULL);
             ret = strada_new_int((int64_t)(intptr_t)w->table);
         }
     }
@@ -3131,9 +3234,15 @@ func table_append_row(int $t, scalar $row) int {
             if (w->num_rows >= w->row_cap) {
                 int ncap = w->row_cap == 0 ? 8 : w->row_cap * 2;
                 char ***nc = (char ***)realloc(w->cells, (size_t)ncap * sizeof(char **));
-                if (nc) {
+                char **ni = (char **)realloc(w->node_ids, (size_t)ncap * sizeof(char *));
+                if (nc && ni) {
+                    for (int k = w->row_cap; k < ncap; k++) ni[k] = NULL;
                     w->cells = nc;
+                    w->node_ids = ni;
                     w->row_cap = ncap;
+                } else {
+                    if (nc) w->cells = nc;
+                    if (ni) w->node_ids = ni;
                 }
             }
             if (w->num_rows < w->row_cap) {
@@ -3200,10 +3309,19 @@ func table_delete_row(int $t, int $row) void {
                 }
                 free(w->cells[r]);
             }
+            if (w->node_ids) {
+                free(w->node_ids[r]);
+                for (int i = r; i + 1 < w->num_rows; i++) {
+                    w->node_ids[i] = w->node_ids[i + 1];
+                }
+                w->node_ids[w->num_rows - 1] = NULL;
+            }
             for (int i = r; i + 1 < w->num_rows; i++) {
                 w->cells[i] = w->cells[i + 1];
             }
             w->num_rows--;
+            if (w->selected_row == r) w->selected_row = -1;
+            else if (w->selected_row > r) w->selected_row--;
             uiTableModelRowDeleted(w->model, r);
         }
     }
@@ -3214,6 +3332,7 @@ func table_clear(int $t) void {
         uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
         StradaUITableWrap *w = sui_table_find(tbl);
         if (w) {
+            w->selected_row = -1;
             while (w->num_rows > 0) {
                 int r = w->num_rows - 1;
                 if (w->cells[r]) {
@@ -3221,6 +3340,10 @@ func table_clear(int $t) void {
                         free(w->cells[r][c]);
                     }
                     free(w->cells[r]);
+                }
+                if (w->node_ids && w->node_ids[r]) {
+                    free(w->node_ids[r]);
+                    w->node_ids[r] = NULL;
                 }
                 w->num_rows--;
                 uiTableModelRowDeleted(w->model, r);
@@ -3261,7 +3384,28 @@ func table_on_row_clicked(int $t, scalar $cb) void {
         uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
         if (tbl) {
             StradaUICbNode *node = sui_cb_register(tbl, 10, cb);
-            uiTableOnRowClicked(tbl, node ? sui_tbl_row_cb : NULL, node);
+            uiTableOnRowClicked(tbl, sui_tbl_row_cb, node);
+        }
+    }
+}
+
+func table_selected_row(int $t) int {
+    my int $ret = -1;
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        if (w) ret = strada_new_int(w->selected_row);
+    }
+    return $ret;
+}
+
+func table_set_selected_row(int $t, int $row) void {
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        int r = (int)strada_to_int(row);
+        if (w && r >= -1 && r < w->num_rows) {
+            w->selected_row = r;
         }
     }
 }
@@ -4104,4 +4248,188 @@ func browser_get_url(int $b) str {
         res = strada_new_str(out_s);
     }
     return $res;
+}
+
+func control_focus(int $c) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl) {
+#ifdef __APPLE__
+            id vw = sui_resolve_nsview(ctrl);
+            if (vw) {
+                typedef id (*msg_id_0)(id, SEL);
+                typedef BOOL (*msg_bool_id)(id, SEL, id);
+                id win = ((msg_id_0)objc_msgSend)(vw, sel_registerName("window"));
+                if (win) {
+                    ((msg_bool_id)objc_msgSend)(win, sel_registerName("makeFirstResponder:"), vw);
+                }
+            }
+#elif defined(SUI_HAS_GTK3)
+            GtkWidget *wd = GTK_WIDGET((uintptr_t)uiControlHandle(ctrl));
+            if (wd) gtk_widget_grab_focus(wd);
+#elif defined(_WIN32)
+            HWND hwnd = (HWND)(uintptr_t)uiControlHandle(ctrl);
+            if (hwnd) SetFocus(hwnd);
+#endif
+        }
+    }
+}
+
+func window_center(int $w) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+#ifdef __APPLE__
+            id nsw = (id)(uintptr_t)uiControlHandle(uiControl(win));
+            if (nsw) {
+                ((void (*)(id, SEL))objc_msgSend)(nsw, sel_registerName("center"));
+            }
+#elif defined(SUI_HAS_GTK3)
+            GtkWindow *gw = GTK_WINDOW((uintptr_t)uiControlHandle(uiControl(win)));
+            if (gw) gtk_window_set_position(gw, GTK_WIN_POS_CENTER);
+#elif defined(_WIN32)
+            HWND hwnd = (HWND)(uintptr_t)uiControlHandle(uiControl(win));
+            RECT rc;
+            if (hwnd && GetWindowRect(hwnd, &rc)) {
+                int sw = GetSystemMetrics(SM_CXSCREEN);
+                int sh = GetSystemMetrics(SM_CYSCREEN);
+                int ww = rc.right - rc.left;
+                int wh = rc.bottom - rc.top;
+                SetWindowPos(hwnd, NULL, (sw - ww) / 2, (sh - wh) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+            }
+#endif
+        }
+    }
+}
+
+func button_set_key_equivalent(int $b, str $key) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(b);
+        char *k = strada_to_str(key);
+#ifdef __APPLE__
+        if (ctrl && k) {
+            id vw = sui_resolve_nsview(ctrl);
+            if (vw) {
+                typedef BOOL (*msg_bool_sel)(id, SEL, SEL);
+                typedef id (*msg_id_cstr)(id, SEL, const char *);
+                typedef void (*msg_void_id)(id, SEL, id);
+                SEL selEq = sel_registerName("setKeyEquivalent:");
+                if (((msg_bool_sel)objc_msgSend)(vw, sel_registerName("respondsToSelector:"), selEq)) {
+                    Class clsStr = objc_getClass("NSString");
+                    id nsKey = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), k);
+                    if (nsKey) ((msg_void_id)objc_msgSend)(vw, selEq, nsKey);
+                }
+            }
+        }
+#else
+        (void)ctrl;
+#endif
+        free(k);
+    }
+}
+
+func window_on_key_down(int $w, scalar $cb) void {
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win && cb && cb->type != STRADA_UNDEF) {
+            StradaUIKeyNode *kn = sui_key_head;
+            while (kn) {
+                if (kn->win == win) break;
+                kn = kn->next;
+            }
+            if (!kn) {
+                kn = (StradaUIKeyNode *)calloc(1, sizeof(StradaUIKeyNode));
+                kn->win = win;
+                kn->native_win = (void *)(uintptr_t)uiControlHandle(uiControl(win));
+                kn->next = sui_key_head;
+                sui_key_head = kn;
+            }
+            if (kn->cb) strada_decref(kn->cb);
+            kn->cb = cb;
+            strada_incref(kn->cb);
+#ifdef __APPLE__
+            if (!sui_key_monitor) {
+                void *isa = dlsym(RTLD_DEFAULT, "_NSConcreteGlobalBlock");
+                if (isa) {
+                    sui_key_blk.isa = isa;
+                    sui_key_blk.invoke = (void *)sui_key_block_invoke;
+                    Class clsEv = objc_getClass("NSEvent");
+                    if (clsEv) {
+                        typedef id (*msg_id_mask_blk)(id, SEL, unsigned long long, void *);
+                        sui_key_monitor = ((msg_id_mask_blk)objc_msgSend)(
+                            (id)clsEv,
+                            sel_registerName("addLocalMonitorForEventsMatchingMask:handler:"),
+                            (1ULL << 10),
+                            (void *)&sui_key_blk
+                        );
+                    }
+                }
+            }
+#elif defined(SUI_HAS_GTK3)
+            GtkWidget *gw = GTK_WIDGET((uintptr_t)uiControlHandle(uiControl(win)));
+            if (gw) {
+                gtk_widget_add_events(gw, GDK_KEY_PRESS_MASK);
+                g_signal_connect(gw, "key-press-event", G_CALLBACK(sui_gtk_key_cb), kn);
+            }
+#endif
+        }
+    }
+}
+
+func new_treeview(str $title) int {
+    my str $col = length(trim($title)) > 0 ? $title : "Items";
+    return libui::new_table([$col], 0);
+}
+
+func treeview_add_node(int $t, str $node_id, str $label, int $depth) void {
+    my str $disp = "";
+    my int $d = $depth < 0 ? 0 : ($depth > 10 ? 10 : $depth);
+    for (my int $i = 0; $i < $d; $i = $i + 1) {
+        $disp = $disp . "  ";
+    }
+    $disp = $disp . ($d == 0 ? "▸ " : "• ") . $label;
+    my int $r = libui::table_append_row($t, [$disp]);
+    if ($r >= 0) {
+        __C__ {
+            uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+            StradaUITableWrap *w = sui_table_find(tbl);
+            int idx = (int)strada_to_int(r);
+            char *nid = strada_to_str(node_id);
+            if (w && w->node_ids && idx >= 0 && idx < w->num_rows) {
+                free(w->node_ids[idx]);
+                w->node_ids[idx] = nid ? nid : strdup("");
+            } else {
+                free(nid);
+            }
+        }
+    }
+}
+
+func treeview_clear(int $t) void {
+    libui::table_clear($t);
+}
+
+func treeview_selected_index(int $t) int {
+    return libui::table_selected_row($t);
+}
+
+func treeview_selected_id(int $t) str {
+    my str $ret = "";
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        if (w && w->node_ids && w->selected_row >= 0 && w->selected_row < w->num_rows && w->node_ids[w->selected_row]) {
+            strada_decref(ret);
+            ret = strada_new_str(w->node_ids[w->selected_row]);
+        }
+    }
+    return $ret;
+}
+
+func treeview_on_selected(int $t, scalar $cb) void {
+    libui::table_on_row_clicked($t, func (int $tbl, int $row) void {
+        if (defined($cb)) {
+            $cb->($tbl, libui::treeview_selected_id($tbl), $row);
+        }
+    });
 }

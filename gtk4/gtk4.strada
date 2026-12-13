@@ -145,6 +145,20 @@ static void sgtk_tramp_notebook_switch(GtkNotebook *nb, GtkWidget *page, guint p
     if (ret) strada_decref(ret);
 }
 
+static gboolean sgtk_tramp_key_pressed(GtkEventControllerKey *ctrl, guint keyval, guint keycode, GdkModifierType state, gpointer user_data) {
+    (void)keycode;
+    (void)state;
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return FALSE;
+    GtkWidget *wd = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl));
+    const char *kname = gdk_keyval_name(keyval);
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)wd);
+    StradaValue *a1 = strada_new_str(kname ? kname : "");
+    StradaValue *ret = strada_closure_call2_pin(cb, a0, a1);
+    if (ret) strada_decref(ret);
+    return FALSE;
+}
+
 typedef struct StradaGtkTable {
     GtkWidget *scrolled;
     GtkWidget *listbox;
@@ -3365,4 +3379,246 @@ func browser_get_url(int $b) str {
         res = strada_new_str(u);
     }
     return $res;
+}
+
+func drop_down_append(int $dd, str $item) void {
+    __C__ {
+        GtkDropDown *d = GTK_DROP_DOWN((GtkWidget *)(intptr_t)strada_to_int(dd));
+        char *s = strada_to_str(item);
+        if (d && s) {
+            GListModel *m = gtk_drop_down_get_model(d);
+            if (m && GTK_IS_STRING_LIST(m)) {
+                gtk_string_list_append(GTK_STRING_LIST(m), s);
+            }
+        }
+        free(s);
+    }
+}
+
+func drop_down_clear(int $dd) void {
+    __C__ {
+        GtkDropDown *d = GTK_DROP_DOWN((GtkWidget *)(intptr_t)strada_to_int(dd));
+        if (d) {
+            GListModel *m = gtk_drop_down_get_model(d);
+            if (m && GTK_IS_STRING_LIST(m)) {
+                guint n = g_list_model_get_n_items(m);
+                if (n > 0) gtk_string_list_splice(GTK_STRING_LIST(m), 0, n, NULL);
+            }
+        }
+    }
+}
+
+func picture_set_filename(int $p, str $path) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(p);
+        char *s = strada_to_str(path);
+        if (wd && s) {
+            if (GTK_IS_PICTURE(wd)) {
+                gtk_picture_set_filename(GTK_PICTURE(wd), s[0] ? s : NULL);
+            } else if (GTK_IS_IMAGE(wd)) {
+                gtk_image_set_from_file(GTK_IMAGE(wd), s[0] ? s : NULL);
+            }
+        }
+        free(s);
+    }
+}
+
+func window_set_default_widget(int $win, int $widget) void {
+    __C__ {
+        GtkWindow *w = GTK_WINDOW((GtkWidget *)(intptr_t)strada_to_int(win));
+        GtkWidget *def = (GtkWidget *)(intptr_t)strada_to_int(widget);
+        if (w) gtk_window_set_default_widget(w, def);
+    }
+}
+
+func button_emit_clicked(int $btn) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(btn);
+        if (wd) g_signal_emit_by_name(wd, "clicked");
+    }
+}
+
+func list_box_append_text(int $lb, str $text) void {
+    __C__ {
+        GtkListBox *box = GTK_LIST_BOX((GtkWidget *)(intptr_t)strada_to_int(lb));
+        char *s = strada_to_str(text);
+        if (box && s) {
+            GtkWidget *lbl = gtk_label_new(s);
+            gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
+            gtk_list_box_append(box, lbl);
+        }
+        free(s);
+    }
+}
+
+func list_box_get_selected_index(int $lb) int {
+    my int $ret = -1;
+    __C__ {
+        GtkListBox *box = GTK_LIST_BOX((GtkWidget *)(intptr_t)strada_to_int(lb));
+        if (box) {
+            GtkListBoxRow *row = gtk_list_box_get_selected_row(box);
+            if (row) ret = strada_new_int((int64_t)gtk_list_box_row_get_index(row));
+        }
+    }
+    return $ret;
+}
+
+func list_box_select_index(int $lb, int $idx) void {
+    __C__ {
+        GtkListBox *box = GTK_LIST_BOX((GtkWidget *)(intptr_t)strada_to_int(lb));
+        int i = (int)strada_to_int(idx);
+        if (box) {
+            if (i < 0) {
+                gtk_list_box_unselect_all(box);
+            } else {
+                GtkListBoxRow *row = gtk_list_box_get_row_at_index(box, i);
+                if (row) gtk_list_box_select_row(box, row);
+            }
+        }
+    }
+}
+
+func widget_on_key_pressed(int $w, scalar $cb) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(w);
+        if (wd && !sgtk_is_undef(cb)) {
+            GtkEventController *ctrl = gtk_event_controller_key_new();
+            strada_incref(cb);
+            g_signal_connect_data(ctrl, "key-pressed", G_CALLBACK(sgtk_tramp_key_pressed),
+                                  cb, sgtk_destroy_closure, (GConnectFlags)0);
+            gtk_widget_add_controller(wd, ctrl);
+        }
+    }
+}
+
+__C__ {
+typedef struct StradaGtkTree {
+    GtkWidget *scrolled;
+    GtkWidget *listbox;
+    char **ids;
+    int count;
+    int cap;
+} StradaGtkTree;
+
+static void sgtk_tree_free(gpointer data) {
+    StradaGtkTree *st = (StradaGtkTree *)data;
+    if (!st) return;
+    for (int i = 0; i < st->count; i++) free(st->ids[i]);
+    free(st->ids);
+    free(st);
+}
+}
+
+func treeview_new() int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *sw = gtk_scrolled_window_new();
+        GtkWidget *lb = gtk_list_box_new();
+        gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(sw), 120);
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), lb);
+        StradaGtkTree *st = (StradaGtkTree *)calloc(1, sizeof(StradaGtkTree));
+        st->scrolled = sw;
+        st->listbox = lb;
+        g_object_set_data_full(G_OBJECT(sw), "strada-tree", st, sgtk_tree_free);
+        ret = strada_new_int((int64_t)(intptr_t)sw);
+    }
+    return $ret;
+}
+
+func treeview_add_node(int $tv, str $node_id, str $label, int $depth) void {
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(tv);
+        StradaGtkTree *st = sw ? (StradaGtkTree *)g_object_get_data(G_OBJECT(sw), "strada-tree") : NULL;
+        char *nid = strada_to_str(node_id);
+        char *lbl_s = strada_to_str(label);
+        int d = (int)strada_to_int(depth);
+        if (d < 0) d = 0; if (d > 10) d = 10;
+        if (st && st->listbox) {
+            if (st->count >= st->cap) {
+                int ncap = st->cap == 0 ? 8 : st->cap * 2;
+                char **nids = (char **)realloc(st->ids, (size_t)ncap * sizeof(char *));
+                if (nids) { st->ids = nids; st->cap = ncap; }
+            }
+            if (st->count < st->cap) {
+                const char *pfx = (d == 0) ? "▸ " : "• ";
+                const char *txt = lbl_s ? lbl_s : "";
+                char *full = (char *)malloc(strlen(pfx) + strlen(txt) + 1);
+                sprintf(full, "%s%s", pfx, txt);
+                GtkWidget *lbl = gtk_label_new(full);
+                free(full);
+                gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
+                gtk_widget_set_margin_start(lbl, d * 18 + 6);
+                gtk_widget_set_margin_top(lbl, 3);
+                gtk_widget_set_margin_bottom(lbl, 3);
+                gtk_list_box_append(GTK_LIST_BOX(st->listbox), lbl);
+                st->ids[st->count++] = nid ? nid : strdup("");
+                nid = NULL;
+            }
+        }
+        free(nid);
+        free(lbl_s);
+    }
+}
+
+func treeview_clear(int $tv) void {
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(tv);
+        StradaGtkTree *st = sw ? (StradaGtkTree *)g_object_get_data(G_OBJECT(sw), "strada-tree") : NULL;
+        if (st) {
+            if (st->listbox) gtk_list_box_remove_all(GTK_LIST_BOX(st->listbox));
+            for (int i = 0; i < st->count; i++) {
+                free(st->ids[i]);
+                st->ids[i] = NULL;
+            }
+            st->count = 0;
+        }
+    }
+}
+
+func treeview_selected_index(int $tv) int {
+    my int $ret = -1;
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(tv);
+        StradaGtkTree *st = sw ? (StradaGtkTree *)g_object_get_data(G_OBJECT(sw), "strada-tree") : NULL;
+        if (st && st->listbox) {
+            GtkListBoxRow *row = gtk_list_box_get_selected_row(GTK_LIST_BOX(st->listbox));
+            if (row) ret = strada_new_int((int64_t)gtk_list_box_row_get_index(row));
+        }
+    }
+    return $ret;
+}
+
+func treeview_selected_id(int $tv) str {
+    my str $ret = "";
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(tv);
+        StradaGtkTree *st = sw ? (StradaGtkTree *)g_object_get_data(G_OBJECT(sw), "strada-tree") : NULL;
+        if (st && st->listbox) {
+            GtkListBoxRow *row = gtk_list_box_get_selected_row(GTK_LIST_BOX(st->listbox));
+            if (row) {
+                int idx = gtk_list_box_row_get_index(row);
+                if (idx >= 0 && idx < st->count && st->ids[idx]) {
+                    strada_decref(ret);
+                    ret = strada_new_str(st->ids[idx]);
+                }
+            }
+        }
+    }
+    return $ret;
+}
+
+func treeview_on_selected(int $tv, scalar $cb) void {
+    my int $lb = 0;
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(tv);
+        StradaGtkTree *st = sw ? (StradaGtkTree *)g_object_get_data(G_OBJECT(sw), "strada-tree") : NULL;
+        if (st && st->listbox) lb = strada_new_int((int64_t)(intptr_t)st->listbox);
+    }
+    if ($lb != 0 && defined($cb)) {
+        gtk4::list_box_on_row_selected($lb, func (int $b, int $row) void {
+            if ($row != 0) {
+                $cb->($tv, gtk4::treeview_selected_id($tv), gtk4::treeview_selected_index($tv));
+            }
+        });
+    }
 }

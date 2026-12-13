@@ -17,7 +17,7 @@ func main() int {
     my str $bk = StradaGUI::backend();
     ok($bk eq "libui" || $bk eq "gtk4", "StradaGUI::backend is " . $bk);
 
-    my hash %state = ("idle_ran" => 0);
+    my hash %state = ("idle_ran" => 0, "timer_ran" => 0);
 
     my int $rc = StradaGUI::run_app("org.strada.gui.test", "StradaGUI Test", 520, 420, func (int $win) void {
         ok($win != 0, "run_app provided window handle");
@@ -165,15 +165,50 @@ func main() int {
         StradaGUI::window_set_fullscreen($win, 0);
         ok(StradaGUI::window_is_fullscreen($win) == 0, "StradaGUI right-click, tooltip, enabled, visible, dblclick, hover & fullscreen attached");
 
+        StradaGUI::window_on_closing($win, func (int $wd) int {
+            return 1;
+        });
+
+        StradaGUI::window_set_resizable($win, 1);
+        StradaGUI::window_center($win);
+        StradaGUI::window_set_accept_button($win, $btn);
+        StradaGUI::window_set_cancel_button($win, $btn);
+        StradaGUI::window_on_key_down($win, func (int $wd, str $k) void {});
+        StradaGUI::widget_focus($ent);
+        StradaGUI::dropdown_append($dd, "Delta");
+        StradaGUI::dropdown_set_selected($dd, 3);
+        ok(StradaGUI::dropdown_get_selected($dd) == 3, "StradaGUI dropdown_append works");
+        StradaGUI::dropdown_clear($dd);
+        StradaGUI::dropdown_append($dd, "ResetItem");
+        StradaGUI::listbox_append($lbox, "Item C");
+        StradaGUI::listbox_set_selected($lbox, 0);
+        ok(StradaGUI::listbox_get_selected($lbox) == 0 && StradaGUI::table_get_selected_row($tbl) == -1, "StradaGUI listbox & table selection helpers work");
+        StradaGUI::listbox_clear($lbox);
+
+        my int $tree = StradaGUI::new_treeview("Nodes");
+        StradaGUI::treeview_add_node($tree, "n_root", "Main", 0);
+        StradaGUI::treeview_add_node($tree, "n_sub", "Child", 1);
+        StradaGUI::treeview_on_selected($tree, func (int $t, str $nid, int $idx) void {});
+        StradaGUI::box_append($vbox, $tree, 0);
+        ok($tree != 0 && StradaGUI::treeview_selected_index($tree) == -1 && StradaGUI::treeview_selected_id($tree) eq "", "StradaGUI TreeView API works");
+        StradaGUI::treeview_clear($tree);
+
         StradaGUI::window_set_child($win, $tabs);
 
         StradaGUI::queue_main(func () void {
             $state{"idle_ran"} = 1;
-            StradaGUI::quit();
+        });
+        StradaGUI::timer(20, func () int {
+            $state{"timer_ran"} = $state{"timer_ran"} + 1;
+            if ($state{"idle_ran"} == 1) {
+                StradaGUI::quit();
+                return 0;
+            }
+            return 1;
         });
     });
 
-    ok($rc == 0 && $state{"idle_ran"} == 1, "run_app + queue_main + quit cleanly on " . $bk);
+    ok($rc == 0 && $state{"idle_ran"} == 1 && $state{"timer_ran"} >= 1, "run_app + queue_main + timer + window_on_closing + quit cleanly on " . $bk);
 
     say("1.." . ($passed + $failed));
     if ($failed > 0) {

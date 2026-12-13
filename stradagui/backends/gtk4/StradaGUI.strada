@@ -59,6 +59,10 @@ func queue_main(scalar $cb) void {
     });
 }
 
+func timer(int $ms, scalar $cb) void {
+    gtk4::timeout_add($ms > 0 ? $ms : 16, $cb);
+}
+
 # Window & Dialogs
 func window_set_title(int $win, str $title) void {
     gtk4::window_set_title($win, $title);
@@ -92,6 +96,16 @@ func window_close(int $win) void {
     if ($g_app != 0) {
         gtk4::application_quit($g_app);
     }
+}
+
+func window_on_closing(int $win, scalar $cb) void {
+    gtk4::window_on_close_request($win, func (int $wd) int {
+        if (defined($cb)) {
+            my int $allow = int($cb->($wd));
+            return $allow == 0 ? 1 : 0;
+        }
+        return 0;
+    });
 }
 
 func alert(int $win, str $title, str $message) void {
@@ -654,4 +668,103 @@ func browser_reload(int $b) void {
 
 func browser_get_url(int $b) str {
     return gtk4::browser_get_url($b);
+}
+
+# Classic VB / WinForms Dialog & Runtime Control Helpers
+func window_set_resizable(int $win, int $res) void {
+    gtk4::window_set_resizable($win, $res != 0 ? 1 : 0);
+}
+
+func window_center(int $win) void {
+    # GTK 4 window centering is managed by the windowing compositor
+}
+
+func window_set_accept_button(int $win, int $btn) void {
+    if ($win != 0 && $btn != 0) {
+        gtk4::window_set_default_widget($win, $btn);
+    }
+}
+
+func window_set_cancel_button(int $win, int $btn) void {
+    if ($win != 0) {
+        gtk4::widget_on_key_pressed($win, func (int $wd, str $key) void {
+            if ($key eq "Escape") {
+                if ($btn != 0) {
+                    gtk4::button_emit_clicked($btn);
+                } else {
+                    StradaGUI::window_close($win);
+                }
+            }
+        });
+    }
+}
+
+func window_on_key_down(int $win, scalar $cb) void {
+    if ($win != 0 && defined($cb)) {
+        gtk4::widget_on_key_pressed($win, $cb);
+    }
+}
+
+func widget_focus(int $w) void {
+    gtk4::widget_grab_focus($w);
+}
+
+func widget_set_image(int $w, str $path) void {
+    gtk4::picture_set_filename($w, $path);
+}
+
+func dropdown_append(int $d, str $item) void {
+    gtk4::drop_down_append($d, $item);
+}
+
+func dropdown_clear(int $d) void {
+    gtk4::drop_down_clear($d);
+}
+
+func listbox_append(int $lb, str $item) void {
+    my int $real = int($g_listbox{"" . $lb} // $lb);
+    gtk4::list_box_append_text($real, $item);
+}
+
+func listbox_clear(int $lb) void {
+    my int $real = int($g_listbox{"" . $lb} // $lb);
+    gtk4::list_box_remove_all($real);
+}
+
+func listbox_get_selected(int $lb) int {
+    my int $real = int($g_listbox{"" . $lb} // $lb);
+    return gtk4::list_box_get_selected_index($real);
+}
+
+func listbox_set_selected(int $lb, int $idx) void {
+    my int $real = int($g_listbox{"" . $lb} // $lb);
+    gtk4::list_box_select_index($real, $idx);
+}
+
+func table_get_selected_row(int $t) int {
+    return gtk4::table_get_selected_row($t);
+}
+
+func new_treeview(str $title) int {
+    return gtk4::treeview_new();
+}
+
+func treeview_add_node(int $tv, str $node_id, str $label, int $depth) void {
+    gtk4::treeview_add_node($tv, $node_id, $label, $depth);
+}
+
+func treeview_clear(int $tv) void {
+    gtk4::treeview_clear($tv);
+}
+
+func treeview_selected_id(int $tv) str {
+    return gtk4::treeview_selected_id($tv);
+}
+
+func treeview_selected_index(int $tv) int {
+    return gtk4::treeview_selected_index($tv);
+}
+
+func treeview_on_selected(int $tv, scalar $cb) void {
+    gtk4::treeview_on_selected($tv, $cb);
 }

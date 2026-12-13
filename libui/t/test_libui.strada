@@ -166,6 +166,21 @@ func main() int {
     ok($wb != 0 && length(libui::browser_get_url($wb)) > 0, "new_browser, load_url, set_html, eval_js & get_url work");
     ok(1, "control_on_right_click, tooltip, enabled, visible, dblclick & hover attached cleanly");
 
+    libui::control_focus($ent);
+    libui::window_center($win);
+    libui::window_set_resizeable($win, 1);
+    libui::button_set_key_equivalent($btn, "\r");
+    libui::window_on_key_down($win, func (int $w, str $k) void {});
+    ok(libui::table_selected_row($tbl) == -1, "control_focus, window_center, key_equivalent & table_selected_row work");
+
+    my int $tv = libui::new_treeview("Project");
+    libui::treeview_add_node($tv, "root", "Root", 0);
+    libui::treeview_add_node($tv, "child1", "Child 1", 1);
+    libui::treeview_on_selected($tv, func (int $t, str $nid, int $idx) void {});
+    ok($tv != 0 && libui::table_num_rows($tv) == 2 && libui::treeview_selected_index($tv) == -1 && libui::treeview_selected_id($tv) eq "", "libui TreeView create/add_node/selected helpers work");
+    libui::treeview_clear($tv);
+    libui::tab_append($tab, "Tree", $tv);
+
     libui::window_set_child($win, $tab);
 
     # Register & replace callback + queue_main round-trip
