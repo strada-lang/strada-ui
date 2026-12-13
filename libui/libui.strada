@@ -77,6 +77,14 @@ __C__ {
 #include <objc/objc.h>
 #include <objc/runtime.h>
 #include <objc/message.h>
+#elif defined(_WIN32)
+#include <windows.h>
+#include <commctrl.h>
+#elif defined(__has_include)
+#if __has_include(<gtk/gtk.h>)
+#include <gtk/gtk.h>
+#define SUI_HAS_GTK3 1
+#endif
 #endif
 
 /* =========================================================================
@@ -167,20 +175,32 @@ typedef struct StradaUITableWrap {
 
 static StradaUITableWrap *sui_table_head = NULL;
 
-/* Right-click gesture recognizers & popup context menu state (macOS AppKit) */
+/* Right-click / double-click / hover & popup context menu state */
 typedef struct StradaUIRClickNode {
     void *gesture;
     void *ctrl;
+    int kind; /* 1 = right click, 2 = double click */
     StradaValue *cb;
     struct StradaUIRClickNode *next;
 } StradaUIRClickNode;
 
 static StradaUIRClickNode *sui_rclick_head = NULL;
 
+typedef struct StradaUIHoverNode {
+    void *area;
+    void *ctrl;
+    StradaValue *on_enter;
+    StradaValue *on_leave;
+    struct StradaUIHoverNode *next;
+} StradaUIHoverNode;
+
+static StradaUIHoverNode *sui_hover_head = NULL;
+
 typedef struct StradaUIPopupCtx {
     StradaValue *cb;
     char **actions;
     int count;
+    int cap;
 } StradaUIPopupCtx;
 
 static StradaUIPopupCtx *sui_popup_ctx = NULL;
@@ -198,11 +218,30 @@ static void sui_popup_ctx_clear(void) {
     sui_popup_ctx = NULL;
 }
 
+static int sui_popup_push_action(StradaUIPopupCtx *pctx, const char *act) {
+    if (!pctx) return -1;
+    if (pctx->count >= pctx->cap) {
+        int ncap = pctx->cap == 0 ? 16 : pctx->cap * 2;
+        char **na = (char **)realloc(pctx->actions, (size_t)ncap * sizeof(char *));
+        if (!na) return -1;
+        pctx->actions = na;
+        pctx->cap = ncap;
+    }
+    int tag = pctx->count++;
+    pctx->actions[tag] = strdup(act ? act : "");
+    return tag;
+}
+
 #ifdef __APPLE__
 typedef struct {
     double x;
     double y;
 } SuiPoint;
+
+typedef struct {
+    SuiPoint origin;
+    SuiPoint size;
+} SuiRect;
 
 static id sui_rclick_target_instance = NULL;
 
@@ -226,7 +265,7 @@ static id sui_resolve_nsview(uiControl *ctrl) {
     return obj;
 }
 
-static void sui_objc_right_click(id self, SEL _cmd, id sender) {
+static void sui_objc_click_handler(id self, SEL _cmd, id sender) {
     (void)self;
     (void)_cmd;
     StradaUIRClickNode *cur = sui_rclick_head;
@@ -244,10 +283,52 @@ static void sui_objc_right_click(id self, SEL _cmd, id sender) {
         px = pt.x;
         py = pt.y;
     }
+    if (cur->kind == 2) {
+        StradaValue *a0 = strada_new_int((int64_t)(intptr_t)cur->ctrl);
+        StradaValue *ret = strada_closure_call1_pin(cur->cb, a0);
+        if (ret) strada_decref(ret);
+    } else {
+        StradaValue *a0 = strada_new_int((int64_t)(intptr_t)cur->ctrl);
+        StradaValue *a1 = strada_new_num(px);
+        StradaValue *a2 = strada_new_num(py);
+        StradaValue *ret = strada_closure_call3_pin(cur->cb, a0, a1, a2);
+        if (ret) strada_decref(ret);
+    }
+}
+
+static void sui_objc_mouse_entered(id self, SEL _cmd, id ev) {
+    (void)self;
+    (void)_cmd;
+    if (!ev) return;
+    typedef id (*msg_id_0)(id, SEL);
+    id area = ((msg_id_0)objc_msgSend)(ev, sel_registerName("trackingArea"));
+    StradaUIHoverNode *cur = sui_hover_head;
+    while (cur) {
+        if (cur->area == (void *)area) break;
+        cur = cur->next;
+    }
+    if (!cur || !cur->on_enter) return;
     StradaValue *a0 = strada_new_int((int64_t)(intptr_t)cur->ctrl);
-    StradaValue *a1 = strada_new_num(px);
-    StradaValue *a2 = strada_new_num(py);
-    StradaValue *ret = strada_closure_call3_pin(cur->cb, a0, a1, a2);
+    StradaValue *a1 = strada_new_num(0.0);
+    StradaValue *a2 = strada_new_num(0.0);
+    StradaValue *ret = strada_closure_call3_pin(cur->on_enter, a0, a1, a2);
+    if (ret) strada_decref(ret);
+}
+
+static void sui_objc_mouse_exited(id self, SEL _cmd, id ev) {
+    (void)self;
+    (void)_cmd;
+    if (!ev) return;
+    typedef id (*msg_id_0)(id, SEL);
+    id area = ((msg_id_0)objc_msgSend)(ev, sel_registerName("trackingArea"));
+    StradaUIHoverNode *cur = sui_hover_head;
+    while (cur) {
+        if (cur->area == (void *)area) break;
+        cur = cur->next;
+    }
+    if (!cur || !cur->on_leave) return;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)cur->ctrl);
+    StradaValue *ret = strada_closure_call1_pin(cur->on_leave, a0);
     if (ret) strada_decref(ret);
 }
 
@@ -271,8 +352,10 @@ static id sui_ensure_rclick_target(void) {
         Class base = objc_getClass("NSObject");
         cls = objc_allocateClassPair(base, "StradaUIRClickTarget", 0);
         if (cls) {
-            class_addMethod(cls, sel_registerName("suiRightClick:"), (IMP)sui_objc_right_click, "v@:@");
+            class_addMethod(cls, sel_registerName("suiRightClick:"), (IMP)sui_objc_click_handler, "v@:@");
             class_addMethod(cls, sel_registerName("suiPopupItem:"), (IMP)sui_objc_popup_item, "v@:@");
+            class_addMethod(cls, sel_registerName("mouseEntered:"), (IMP)sui_objc_mouse_entered, "v@:@");
+            class_addMethod(cls, sel_registerName("mouseExited:"), (IMP)sui_objc_mouse_exited, "v@:@");
             objc_registerClassPair(cls);
         }
     }
@@ -282,6 +365,313 @@ static id sui_ensure_rclick_target(void) {
         sui_rclick_target_instance = ((msg_id_0)objc_msgSend)(inst, sel_registerName("init"));
     }
     return sui_rclick_target_instance;
+}
+
+static void sui_parse_ns_shortcut(const char *sc, char *key_out, size_t key_cap, unsigned long *mods_out) {
+    key_out[0] = '\0';
+    *mods_out = 0;
+    if (!sc || !sc[0]) return;
+    char buf[128];
+    snprintf(buf, sizeof(buf), "%s", sc);
+    char *tok = strtok(buf, "+");
+    char last[32] = "";
+    while (tok) {
+        while (*tok == ' ' || *tok == '\t') tok++;
+        size_t tl = strlen(tok);
+        while (tl > 0 && (tok[tl - 1] == ' ' || tok[tl - 1] == '\t')) tok[--tl] = '\0';
+        char low[32];
+        size_t i = 0;
+        for (; i < sizeof(low) - 1 && tok[i]; i++) {
+            char c = tok[i];
+            low[i] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+        }
+        low[i] = '\0';
+        if (strcmp(low, "cmd") == 0 || strcmp(low, "command") == 0 || strcmp(low, "super") == 0 || strcmp(low, "primary") == 0) {
+            *mods_out |= (1UL << 20);
+        } else if (strcmp(low, "shift") == 0) {
+            *mods_out |= (1UL << 17);
+        } else if (strcmp(low, "alt") == 0 || strcmp(low, "opt") == 0 || strcmp(low, "option") == 0) {
+            *mods_out |= (1UL << 19);
+        } else if (strcmp(low, "ctrl") == 0 || strcmp(low, "control") == 0) {
+            *mods_out |= (1UL << 18);
+        } else {
+            snprintf(last, sizeof(last), "%s", low);
+        }
+        tok = strtok(NULL, "+");
+    }
+    if (last[0]) {
+        snprintf(key_out, key_cap, "%s", last);
+        if (*mods_out == 0) *mods_out = (1UL << 20);
+    }
+}
+
+static void sui_build_nsmenu(StradaArray *av, id tgt, StradaUIPopupCtx *pctx, id menu) {
+    if (!av || !menu) return;
+    typedef id (*msg_id_0)(id, SEL);
+    typedef id (*msg_id_cstr)(id, SEL, const char *);
+    typedef id (*msg_id_id)(id, SEL, id);
+    typedef id (*msg_id_id_sel_id)(id, SEL, id, SEL, id);
+    typedef void (*msg_void_id)(id, SEL, id);
+    typedef void (*msg_void_bool)(id, SEL, BOOL);
+    typedef void (*msg_void_long)(id, SEL, long);
+    typedef void (*msg_void_ulong)(id, SEL, unsigned long);
+
+    Class clsMenu = objc_getClass("NSMenu");
+    Class clsItem = objc_getClass("NSMenuItem");
+    Class clsStr = objc_getClass("NSString");
+    size_t n = strada_array_length(av);
+
+    for (size_t i = 0; i < n; i++) {
+        StradaHash *hv = strada_deref_hash(av->elements[av->head + i]);
+        char *lbl = NULL;
+        char *act = NULL;
+        char *sc = NULL;
+        int is_sep = 0;
+        int enabled = 1;
+        int checked = 0;
+        StradaArray *sub_av = NULL;
+
+        if (hv) {
+            StradaValue *vtype = strada_hash_get(hv, "type");
+            StradaValue *vlbl = strada_hash_get(hv, "label");
+            StradaValue *vact = strada_hash_get(hv, "action");
+            StradaValue *vsc = strada_hash_get(hv, "shortcut");
+            StradaValue *ven = strada_hash_get(hv, "enabled");
+            StradaValue *vchk = strada_hash_get(hv, "checked");
+            StradaValue *vsub = strada_hash_get(hv, "submenu");
+            char *ts = vtype ? strada_to_str(vtype) : NULL;
+            if (ts && (strcmp(ts, "separator") == 0 || strcmp(ts, "-") == 0)) is_sep = 1;
+            free(ts);
+            lbl = vlbl ? strada_to_str(vlbl) : strdup("Item");
+            act = vact ? strada_to_str(vact) : strdup(lbl ? lbl : "");
+            sc = vsc ? strada_to_str(vsc) : NULL;
+            if (ven && !sui_is_undef(ven)) enabled = (strada_to_int(ven) != 0);
+            if (vchk && !sui_is_undef(vchk)) checked = (strada_to_int(vchk) != 0);
+            if (vsub) sub_av = strada_deref_array(vsub);
+        } else {
+            lbl = strada_to_str(av->elements[av->head + i]);
+            if (lbl && (strcmp(lbl, "-") == 0 || strcmp(lbl, "---") == 0)) is_sep = 1;
+            act = strdup(lbl ? lbl : "");
+        }
+
+        if (is_sep) {
+            id sep = ((msg_id_0)objc_msgSend)((id)clsItem, sel_registerName("separatorItem"));
+            ((msg_void_id)objc_msgSend)(menu, sel_registerName("addItem:"), sep);
+        } else if (sub_av && strada_array_length(sub_av) > 0) {
+            id nsLbl = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), lbl ? lbl : "Submenu");
+            id nsKey = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "");
+            id allocIt = ((msg_id_0)objc_msgSend)((id)clsItem, sel_registerName("alloc"));
+            id mi = ((msg_id_id_sel_id)objc_msgSend)(allocIt, sel_registerName("initWithTitle:action:keyEquivalent:"), nsLbl, NULL, nsKey);
+            id sub = ((msg_id_0)objc_msgSend)((id)clsMenu, sel_registerName("alloc"));
+            sub = ((msg_id_id)objc_msgSend)(sub, sel_registerName("initWithTitle:"), nsLbl);
+            ((msg_void_bool)objc_msgSend)(sub, sel_registerName("setAutoenablesItems:"), (BOOL)0);
+            sui_build_nsmenu(sub_av, tgt, pctx, sub);
+            ((msg_void_id)objc_msgSend)(mi, sel_registerName("setSubmenu:"), sub);
+            ((msg_void_bool)objc_msgSend)(mi, sel_registerName("setEnabled:"), (BOOL)(enabled ? 1 : 0));
+            ((msg_void_id)objc_msgSend)(menu, sel_registerName("addItem:"), mi);
+            ((void (*)(id, SEL))objc_msgSend)(sub, sel_registerName("release"));
+            ((void (*)(id, SEL))objc_msgSend)(mi, sel_registerName("release"));
+        } else {
+            int tag = sui_popup_push_action(pctx, (act && act[0]) ? act : (lbl ? lbl : ""));
+            char keybuf[32];
+            unsigned long mods = 0;
+            sui_parse_ns_shortcut(sc, keybuf, sizeof(keybuf), &mods);
+            id nsLbl = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), lbl ? lbl : "");
+            id nsKey = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), keybuf);
+            id allocIt = ((msg_id_0)objc_msgSend)((id)clsItem, sel_registerName("alloc"));
+            id mi = ((msg_id_id_sel_id)objc_msgSend)(allocIt, sel_registerName("initWithTitle:action:keyEquivalent:"), nsLbl, sel_registerName("suiPopupItem:"), nsKey);
+            if (mi) {
+                if (mods != 0) {
+                    ((msg_void_ulong)objc_msgSend)(mi, sel_registerName("setKeyEquivalentModifierMask:"), mods);
+                }
+                ((msg_void_id)objc_msgSend)(mi, sel_registerName("setTarget:"), tgt);
+                ((msg_void_long)objc_msgSend)(mi, sel_registerName("setTag:"), (long)tag);
+                ((msg_void_bool)objc_msgSend)(mi, sel_registerName("setEnabled:"), (BOOL)(enabled ? 1 : 0));
+                if (checked) {
+                    ((msg_void_long)objc_msgSend)(mi, sel_registerName("setState:"), 1L);
+                }
+                ((msg_void_id)objc_msgSend)(menu, sel_registerName("addItem:"), mi);
+                ((void (*)(id, SEL))objc_msgSend)(mi, sel_registerName("release"));
+            }
+        }
+        free(lbl);
+        free(act);
+        free(sc);
+    }
+}
+#elif defined(SUI_HAS_GTK3)
+static gboolean sui_gtk3_btn_press(GtkWidget *wd, GdkEventButton *ev, gpointer data) {
+    StradaUIRClickNode *node = (StradaUIRClickNode *)data;
+    if (!node || !ev) return FALSE;
+    if (node->kind == 1 && ev->type == GDK_BUTTON_PRESS && ev->button == 3) {
+        if (node->cb) {
+            StradaValue *a0 = strada_new_int((int64_t)(intptr_t)node->ctrl);
+            StradaValue *a1 = strada_new_num(ev->x);
+            StradaValue *a2 = strada_new_num(ev->y);
+            StradaValue *ret = strada_closure_call3_pin(node->cb, a0, a1, a2);
+            if (ret) strada_decref(ret);
+        }
+        return TRUE;
+    }
+    if (node->kind == 2 && ev->type == GDK_2BUTTON_PRESS && ev->button == 1) {
+        if (node->cb) {
+            StradaValue *a0 = strada_new_int((int64_t)(intptr_t)node->ctrl);
+            StradaValue *ret = strada_closure_call1_pin(node->cb, a0);
+            if (ret) strada_decref(ret);
+        }
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean sui_gtk3_enter_cb(GtkWidget *wd, GdkEventCrossing *ev, gpointer data) {
+    (void)wd; (void)ev;
+    StradaUIHoverNode *node = (StradaUIHoverNode *)data;
+    if (node && node->on_enter) {
+        StradaValue *a0 = strada_new_int((int64_t)(intptr_t)node->ctrl);
+        StradaValue *a1 = strada_new_num(0.0);
+        StradaValue *a2 = strada_new_num(0.0);
+        StradaValue *ret = strada_closure_call3_pin(node->on_enter, a0, a1, a2);
+        if (ret) strada_decref(ret);
+    }
+    return FALSE;
+}
+
+static gboolean sui_gtk3_leave_cb(GtkWidget *wd, GdkEventCrossing *ev, gpointer data) {
+    (void)wd; (void)ev;
+    StradaUIHoverNode *node = (StradaUIHoverNode *)data;
+    if (node && node->on_leave) {
+        StradaValue *a0 = strada_new_int((int64_t)(intptr_t)node->ctrl);
+        StradaValue *ret = strada_closure_call1_pin(node->on_leave, a0);
+        if (ret) strada_decref(ret);
+    }
+    return FALSE;
+}
+
+static void sui_gtk3_menu_activate(GtkMenuItem *mi, gpointer data) {
+    (void)mi;
+    int tag = (int)(intptr_t)data;
+    if (sui_popup_ctx && sui_popup_ctx->cb && tag >= 0 && tag < sui_popup_ctx->count && sui_popup_ctx->actions[tag]) {
+        StradaValue *a0 = strada_new_str(sui_popup_ctx->actions[tag]);
+        StradaValue *ret = strada_closure_call1_pin(sui_popup_ctx->cb, a0);
+        if (ret) strada_decref(ret);
+    }
+}
+
+static void sui_build_gtk3_menu(StradaArray *av, StradaUIPopupCtx *pctx, GtkWidget *menu) {
+    if (!av || !menu) return;
+    size_t n = strada_array_length(av);
+    for (size_t i = 0; i < n; i++) {
+        StradaHash *hv = strada_deref_hash(av->elements[av->head + i]);
+        char *lbl = NULL; char *act = NULL;
+        int is_sep = 0, enabled = 1, checked = 0;
+        StradaArray *sub_av = NULL;
+        if (hv) {
+            StradaValue *vtype = strada_hash_get(hv, "type");
+            StradaValue *vlbl = strada_hash_get(hv, "label");
+            StradaValue *vact = strada_hash_get(hv, "action");
+            StradaValue *ven = strada_hash_get(hv, "enabled");
+            StradaValue *vchk = strada_hash_get(hv, "checked");
+            StradaValue *vsub = strada_hash_get(hv, "submenu");
+            char *ts = vtype ? strada_to_str(vtype) : NULL;
+            if (ts && (strcmp(ts, "separator") == 0 || strcmp(ts, "-") == 0)) is_sep = 1;
+            free(ts);
+            lbl = vlbl ? strada_to_str(vlbl) : strdup("Item");
+            act = vact ? strada_to_str(vact) : strdup(lbl ? lbl : "");
+            if (ven && !sui_is_undef(ven)) enabled = (strada_to_int(ven) != 0);
+            if (vchk && !sui_is_undef(vchk)) checked = (strada_to_int(vchk) != 0);
+            if (vsub) sub_av = strada_deref_array(vsub);
+        } else {
+            lbl = strada_to_str(av->elements[av->head + i]);
+            if (lbl && (strcmp(lbl, "-") == 0 || strcmp(lbl, "---") == 0)) is_sep = 1;
+            act = strdup(lbl ? lbl : "");
+        }
+        if (is_sep) {
+            gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+        } else if (sub_av && strada_array_length(sub_av) > 0) {
+            GtkWidget *mi = gtk_menu_item_new_with_label(lbl ? lbl : "Submenu");
+            GtkWidget *sub = gtk_menu_new();
+            sui_build_gtk3_menu(sub_av, pctx, sub);
+            gtk_menu_item_set_submenu(GTK_MENU_ITEM(mi), sub);
+            gtk_widget_set_sensitive(mi, enabled ? TRUE : FALSE);
+            gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
+        } else {
+            int tag = sui_popup_push_action(pctx, (act && act[0]) ? act : (lbl ? lbl : ""));
+            GtkWidget *mi = checked ? gtk_check_menu_item_new_with_label(lbl ? lbl : "") : gtk_menu_item_new_with_label(lbl ? lbl : "");
+            if (checked) gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(mi), TRUE);
+            gtk_widget_set_sensitive(mi, enabled ? TRUE : FALSE);
+            g_signal_connect(mi, "activate", G_CALLBACK(sui_gtk3_menu_activate), (gpointer)(intptr_t)tag);
+            gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
+        }
+        free(lbl); free(act);
+    }
+}
+#elif defined(_WIN32)
+static LRESULT CALLBACK sui_win32_subclass_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData) {
+    (void)uIdSubclass;
+    StradaUIRClickNode *node = (StradaUIRClickNode *)(void *)dwRefData;
+    if (node && ((node->kind == 1 && (msg == WM_RBUTTONUP || msg == WM_CONTEXTMENU)) || (node->kind == 2 && msg == WM_LBUTTONDBLCLK))) {
+        if (node->cb) {
+            if (node->kind == 2) {
+                StradaValue *a0 = strada_new_int((int64_t)(intptr_t)node->ctrl);
+                StradaValue *ret = strada_closure_call1_pin(node->cb, a0);
+                if (ret) strada_decref(ret);
+            } else {
+                POINT pt; GetCursorPos(&pt); ScreenToClient(hwnd, &pt);
+                StradaValue *a0 = strada_new_int((int64_t)(intptr_t)node->ctrl);
+                StradaValue *a1 = strada_new_num((double)pt.x);
+                StradaValue *a2 = strada_new_num((double)pt.y);
+                StradaValue *ret = strada_closure_call3_pin(node->cb, a0, a1, a2);
+                if (ret) strada_decref(ret);
+            }
+        }
+        return 0;
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
+static void sui_build_win32_menu(StradaArray *av, StradaUIPopupCtx *pctx, HMENU hmenu) {
+    if (!av || !hmenu) return;
+    size_t n = strada_array_length(av);
+    for (size_t i = 0; i < n; i++) {
+        StradaHash *hv = strada_deref_hash(av->elements[av->head + i]);
+        char *lbl = NULL; char *act = NULL;
+        int is_sep = 0, enabled = 1, checked = 0;
+        StradaArray *sub_av = NULL;
+        if (hv) {
+            StradaValue *vtype = strada_hash_get(hv, "type");
+            StradaValue *vlbl = strada_hash_get(hv, "label");
+            StradaValue *vact = strada_hash_get(hv, "action");
+            StradaValue *ven = strada_hash_get(hv, "enabled");
+            StradaValue *vchk = strada_hash_get(hv, "checked");
+            StradaValue *vsub = strada_hash_get(hv, "submenu");
+            char *ts = vtype ? strada_to_str(vtype) : NULL;
+            if (ts && (strcmp(ts, "separator") == 0 || strcmp(ts, "-") == 0)) is_sep = 1;
+            free(ts);
+            lbl = vlbl ? strada_to_str(vlbl) : strdup("Item");
+            act = vact ? strada_to_str(vact) : strdup(lbl ? lbl : "");
+            if (ven && !sui_is_undef(ven)) enabled = (strada_to_int(ven) != 0);
+            if (vchk && !sui_is_undef(vchk)) checked = (strada_to_int(vchk) != 0);
+            if (vsub) sub_av = strada_deref_array(vsub);
+        } else {
+            lbl = strada_to_str(av->elements[av->head + i]);
+            if (lbl && (strcmp(lbl, "-") == 0 || strcmp(lbl, "---") == 0)) is_sep = 1;
+            act = strdup(lbl ? lbl : "");
+        }
+        if (is_sep) {
+            AppendMenuA(hmenu, MF_SEPARATOR, 0, NULL);
+        } else if (sub_av && strada_array_length(sub_av) > 0) {
+            HMENU sub = CreatePopupMenu();
+            sui_build_win32_menu(sub_av, pctx, sub);
+            UINT flags = MF_POPUP | (enabled ? MF_ENABLED : MF_GRAYED);
+            AppendMenuA(hmenu, flags, (UINT_PTR)sub, lbl ? lbl : "Submenu");
+        } else {
+            int tag = sui_popup_push_action(pctx, (act && act[0]) ? act : (lbl ? lbl : ""));
+            UINT flags = MF_STRING | (enabled ? MF_ENABLED : MF_GRAYED) | (checked ? MF_CHECKED : MF_UNCHECKED);
+            AppendMenuA(hmenu, flags, (UINT_PTR)(tag + 1), lbl ? lbl : "");
+        }
+        free(lbl); free(act);
+    }
 }
 #endif
 
@@ -381,6 +771,15 @@ static void sui_cb_clear_all(void) {
         if (rc->cb) strada_decref(rc->cb);
         free(rc);
         rc = next;
+    }
+    StradaUIHoverNode *hv = sui_hover_head;
+    sui_hover_head = NULL;
+    while (hv) {
+        StradaUIHoverNode *next = hv->next;
+        if (hv->on_enter) strada_decref(hv->on_enter);
+        if (hv->on_leave) strada_decref(hv->on_leave);
+        free(hv);
+        hv = next;
     }
     sui_popup_ctx_clear();
 }
@@ -3028,6 +3427,7 @@ func control_on_right_click(int $c, scalar $cb) void {
                     if (node) {
                         node->gesture = (void *)rec;
                         node->ctrl = (void *)ctrl;
+                        node->kind = 1;
                         if (!sui_is_undef(cb)) {
                             strada_incref(cb);
                             node->cb = cb;
@@ -3037,6 +3437,43 @@ func control_on_right_click(int $c, scalar $cb) void {
                     }
                     ((msg_void_id)objc_msgSend)(vw, sel_registerName("addGestureRecognizer:"), rec);
                     ((void (*)(id, SEL))objc_msgSend)(rec, sel_registerName("release"));
+                }
+            }
+        }
+#elif defined(SUI_HAS_GTK3)
+        if (ctrl) {
+            GtkWidget *wd = GTK_WIDGET((uintptr_t)uiControlHandle(ctrl));
+            if (wd) {
+                StradaUIRClickNode *node = (StradaUIRClickNode *)calloc(1, sizeof(StradaUIRClickNode));
+                if (node) {
+                    node->ctrl = (void *)ctrl;
+                    node->kind = 1;
+                    if (!sui_is_undef(cb)) {
+                        strada_incref(cb);
+                        node->cb = cb;
+                    }
+                    node->next = sui_rclick_head;
+                    sui_rclick_head = node;
+                    gtk_widget_add_events(wd, GDK_BUTTON_PRESS_MASK);
+                    g_signal_connect(wd, "button-press-event", G_CALLBACK(sui_gtk3_btn_press), node);
+                }
+            }
+        }
+#elif defined(_WIN32)
+        if (ctrl) {
+            HWND hwnd = (HWND)(uintptr_t)uiControlHandle(ctrl);
+            if (hwnd) {
+                StradaUIRClickNode *node = (StradaUIRClickNode *)calloc(1, sizeof(StradaUIRClickNode));
+                if (node) {
+                    node->ctrl = (void *)ctrl;
+                    node->kind = 1;
+                    if (!sui_is_undef(cb)) {
+                        strada_incref(cb);
+                        node->cb = cb;
+                    }
+                    node->next = sui_rclick_head;
+                    sui_rclick_head = node;
+                    SetWindowSubclass(hwnd, sui_win32_subclass_proc, (UINT_PTR)node, (DWORD_PTR)node);
                 }
             }
         }
@@ -3053,100 +3490,360 @@ func control_disable_context_menu(int $c) void {
 func show_context_menu(int $c, scalar $items, scalar $on_select) void {
     __C__ {
         uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
-#ifdef __APPLE__
-        id vw = sui_resolve_nsview(ctrl);
-        id tgt = sui_ensure_rclick_target();
         StradaArray *av = strada_deref_array(items);
         size_t n = av ? strada_array_length(av) : 0;
-        if (vw && tgt && n > 0) {
+        if (ctrl && n > 0) {
             sui_popup_ctx_clear();
             sui_popup_ctx = (StradaUIPopupCtx *)calloc(1, sizeof(StradaUIPopupCtx));
-            if (sui_popup_ctx) {
-                if (!sui_is_undef(on_select)) {
-                    strada_incref(on_select);
-                    sui_popup_ctx->cb = on_select;
-                }
-                sui_popup_ctx->actions = (char **)calloc(n, sizeof(char *));
-                sui_popup_ctx->count = (int)n;
+            if (sui_popup_ctx && !sui_is_undef(on_select)) {
+                strada_incref(on_select);
+                sui_popup_ctx->cb = on_select;
             }
+#ifdef __APPLE__
+            id vw = sui_resolve_nsview(ctrl);
+            id tgt = sui_ensure_rclick_target();
+            if (vw && tgt) {
+                typedef id (*msg_id_0)(id, SEL);
+                typedef id (*msg_id_cstr)(id, SEL, const char *);
+                typedef id (*msg_id_id)(id, SEL, id);
+                typedef void (*msg_void_bool)(id, SEL, BOOL);
 
-            typedef id (*msg_id_0)(id, SEL);
+                Class clsMenu = objc_getClass("NSMenu");
+                Class clsStr = objc_getClass("NSString");
+                Class clsApp = objc_getClass("NSApplication");
+                id menu = ((msg_id_0)objc_msgSend)((id)clsMenu, sel_registerName("alloc"));
+                id emptyTitle = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "");
+                menu = ((msg_id_id)objc_msgSend)(menu, sel_registerName("initWithTitle:"), emptyTitle);
+                ((msg_void_bool)objc_msgSend)(menu, sel_registerName("setAutoenablesItems:"), (BOOL)0);
+
+                sui_build_nsmenu(av, tgt, sui_popup_ctx, menu);
+
+                id app = ((msg_id_0)objc_msgSend)((id)clsApp, sel_registerName("sharedApplication"));
+                id curEv = app ? ((msg_id_0)objc_msgSend)(app, sel_registerName("currentEvent")) : NULL;
+                if (curEv) {
+                    typedef void (*msg_popup)(id, SEL, id, id, id);
+                    ((msg_popup)objc_msgSend)((id)clsMenu, sel_registerName("popUpContextMenu:withEvent:forView:"), menu, curEv, vw);
+                } else {
+                    typedef BOOL (*msg_popup_pos)(id, SEL, id, SuiPoint, id);
+                    SuiPoint pt = { 16.0, 16.0 };
+                    ((msg_popup_pos)objc_msgSend)(menu, sel_registerName("popUpMenuPositioningItem:atLocation:inView:"), NULL, pt, vw);
+                }
+                ((void (*)(id, SEL))objc_msgSend)(menu, sel_registerName("release"));
+            }
+#elif defined(SUI_HAS_GTK3)
+            GtkWidget *menu = gtk_menu_new();
+            sui_build_gtk3_menu(av, sui_popup_ctx, menu);
+            gtk_widget_show_all(menu);
+            gtk_menu_popup_at_pointer(GTK_MENU(menu), gtk_get_current_event());
+#elif defined(_WIN32)
+            HWND hwnd = (HWND)(uintptr_t)uiControlHandle(ctrl);
+            if (hwnd) {
+                HMENU hmenu = CreatePopupMenu();
+                sui_build_win32_menu(av, sui_popup_ctx, hmenu);
+                POINT pt; GetCursorPos(&pt);
+                UINT cmd = (UINT)TrackPopupMenuEx(hmenu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, hwnd, NULL);
+                DestroyMenu(hmenu);
+                if (cmd > 0 && sui_popup_ctx && sui_popup_ctx->cb && (int)(cmd - 1) < sui_popup_ctx->count) {
+                    StradaValue *a0 = strada_new_str(sui_popup_ctx->actions[cmd - 1]);
+                    StradaValue *ret = strada_closure_call1_pin(sui_popup_ctx->cb, a0);
+                    if (ret) strada_decref(ret);
+                }
+            }
+#endif
+        }
+    }
+}
+
+func control_set_tooltip(int $c, str $tip) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        char *t = strada_to_str(tip);
+#ifdef __APPLE__
+        id vw = sui_resolve_nsview(ctrl);
+        if (vw && t) {
             typedef id (*msg_id_cstr)(id, SEL, const char *);
-            typedef id (*msg_id_id)(id, SEL, id);
-            typedef id (*msg_id_id_sel_id)(id, SEL, id, SEL, id);
             typedef void (*msg_void_id)(id, SEL, id);
-            typedef void (*msg_void_bool)(id, SEL, BOOL);
-            typedef void (*msg_void_long)(id, SEL, long);
-
-            Class clsMenu = objc_getClass("NSMenu");
-            Class clsItem = objc_getClass("NSMenuItem");
-            Class clsStr = objc_getClass("NSString");
-            Class clsApp = objc_getClass("NSApplication");
-            id menu = ((msg_id_0)objc_msgSend)((id)clsMenu, sel_registerName("alloc"));
-            id emptyTitle = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "");
-            menu = ((msg_id_id)objc_msgSend)(menu, sel_registerName("initWithTitle:"), emptyTitle);
-            ((msg_void_bool)objc_msgSend)(menu, sel_registerName("setAutoenablesItems:"), (BOOL)0);
-
-            for (size_t i = 0; i < n; i++) {
-                StradaHash *hv = strada_deref_hash(av->elements[av->head + i]);
-                char *lbl = NULL;
-                char *act = NULL;
-                int is_sep = 0;
-                if (hv) {
-                    StradaValue *vtype = strada_hash_get(hv, "type");
-                    StradaValue *vlbl = strada_hash_get(hv, "label");
-                    StradaValue *vact = strada_hash_get(hv, "action");
-                    char *ts = vtype ? strada_to_str(vtype) : NULL;
-                    if (ts && (strcmp(ts, "separator") == 0 || strcmp(ts, "-") == 0)) {
-                        is_sep = 1;
-                    }
-                    free(ts);
-                    lbl = vlbl ? strada_to_str(vlbl) : strdup("Item");
-                    act = vact ? strada_to_str(vact) : strdup(lbl ? lbl : "");
-                } else {
-                    lbl = strada_to_str(av->elements[av->head + i]);
-                    if (lbl && (strcmp(lbl, "-") == 0 || strcmp(lbl, "---") == 0)) {
-                        is_sep = 1;
-                    }
-                    act = strdup(lbl ? lbl : "");
-                }
-                if (is_sep) {
-                    id sep = ((msg_id_0)objc_msgSend)((id)clsItem, sel_registerName("separatorItem"));
-                    ((msg_void_id)objc_msgSend)(menu, sel_registerName("addItem:"), sep);
-                } else {
-                    if (sui_popup_ctx && sui_popup_ctx->actions) {
-                        sui_popup_ctx->actions[i] = strdup((act && act[0]) ? act : (lbl ? lbl : ""));
-                    }
-                    id nsLbl = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), lbl ? lbl : "");
-                    id nsKey = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "");
-                    id allocIt = ((msg_id_0)objc_msgSend)((id)clsItem, sel_registerName("alloc"));
-                    id mi = ((msg_id_id_sel_id)objc_msgSend)(allocIt, sel_registerName("initWithTitle:action:keyEquivalent:"), nsLbl, sel_registerName("suiPopupItem:"), nsKey);
-                    if (mi) {
-                        ((msg_void_id)objc_msgSend)(mi, sel_registerName("setTarget:"), tgt);
-                        ((msg_void_long)objc_msgSend)(mi, sel_registerName("setTag:"), (long)i);
-                        ((msg_void_bool)objc_msgSend)(mi, sel_registerName("setEnabled:"), (BOOL)1);
-                        ((msg_void_id)objc_msgSend)(menu, sel_registerName("addItem:"), mi);
-                        ((void (*)(id, SEL))objc_msgSend)(mi, sel_registerName("release"));
-                    }
-                }
-                free(lbl);
-                free(act);
+            typedef BOOL (*msg_bool_sel)(id, SEL, SEL);
+            SEL selSetTip = sel_registerName("setToolTip:");
+            if (((msg_bool_sel)objc_msgSend)(vw, sel_registerName("respondsToSelector:"), selSetTip)) {
+                Class clsStr = objc_getClass("NSString");
+                id nsTip = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), t);
+                ((msg_void_id)objc_msgSend)(vw, selSetTip, nsTip);
             }
-
-            id app = ((msg_id_0)objc_msgSend)((id)clsApp, sel_registerName("sharedApplication"));
-            id curEv = app ? ((msg_id_0)objc_msgSend)(app, sel_registerName("currentEvent")) : NULL;
-            if (curEv) {
-                typedef void (*msg_popup)(id, SEL, id, id, id);
-                ((msg_popup)objc_msgSend)((id)clsMenu, sel_registerName("popUpContextMenu:withEvent:forView:"), menu, curEv, vw);
-            } else {
-                typedef BOOL (*msg_popup_pos)(id, SEL, id, SuiPoint, id);
-                SuiPoint pt = { 16.0, 16.0 };
-                ((msg_popup_pos)objc_msgSend)(menu, sel_registerName("popUpMenuPositioningItem:atLocation:inView:"), NULL, pt, vw);
-            }
-            ((void (*)(id, SEL))objc_msgSend)(menu, sel_registerName("release"));
+        }
+#elif defined(SUI_HAS_GTK3)
+        if (ctrl && t) {
+            GtkWidget *wd = GTK_WIDGET((uintptr_t)uiControlHandle(ctrl));
+            if (wd) gtk_widget_set_tooltip_text(wd, t[0] ? t : NULL);
         }
 #else
-        (void)ctrl; (void)items; (void)on_select;
+        (void)ctrl;
 #endif
+        free(t);
     }
+}
+
+func control_set_enabled(int $c, int $en) void {
+    if ($en != 0) {
+        libui::control_enable($c);
+    } else {
+        libui::control_disable($c);
+    }
+}
+
+func control_set_visible(int $c, int $vis) void {
+    if ($vis != 0) {
+        libui::control_show($c);
+    } else {
+        libui::control_hide($c);
+    }
+}
+
+func control_on_double_click(int $c, scalar $cb) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl && !sui_is_undef(cb)) {
+#ifdef __APPLE__
+            id vw = sui_resolve_nsview(ctrl);
+            id tgt = sui_ensure_rclick_target();
+            if (vw && tgt) {
+                typedef id (*msg_id_0)(id, SEL);
+                typedef id (*msg_id_id_sel)(id, SEL, id, SEL);
+                typedef void (*msg_void_id)(id, SEL, id);
+                typedef void (*msg_void_ulong)(id, SEL, unsigned long);
+                typedef void (*msg_void_long)(id, SEL, long);
+                Class clsRec = objc_getClass("NSClickGestureRecognizer");
+                if (clsRec) {
+                    id allocRec = ((msg_id_0)objc_msgSend)((id)clsRec, sel_registerName("alloc"));
+                    id rec = ((msg_id_id_sel)objc_msgSend)(allocRec, sel_registerName("initWithTarget:action:"), tgt, sel_registerName("suiRightClick:"));
+                    if (rec) {
+                        ((msg_void_ulong)objc_msgSend)(rec, sel_registerName("setButtonMask:"), 1UL);
+                        ((msg_void_long)objc_msgSend)(rec, sel_registerName("setNumberOfClicksRequired:"), 2L);
+                        StradaUIRClickNode *node = (StradaUIRClickNode *)calloc(1, sizeof(StradaUIRClickNode));
+                        if (node) {
+                            node->gesture = (void *)rec;
+                            node->ctrl = (void *)ctrl;
+                            node->kind = 2;
+                            strada_incref(cb);
+                            node->cb = cb;
+                            node->next = sui_rclick_head;
+                            sui_rclick_head = node;
+                        }
+                        ((msg_void_id)objc_msgSend)(vw, sel_registerName("addGestureRecognizer:"), rec);
+                        ((void (*)(id, SEL))objc_msgSend)(rec, sel_registerName("release"));
+                    }
+                }
+            }
+#elif defined(SUI_HAS_GTK3)
+            GtkWidget *wd = GTK_WIDGET((uintptr_t)uiControlHandle(ctrl));
+            if (wd) {
+                StradaUIRClickNode *node = (StradaUIRClickNode *)calloc(1, sizeof(StradaUIRClickNode));
+                if (node) {
+                    node->ctrl = (void *)ctrl;
+                    node->kind = 2;
+                    strada_incref(cb);
+                    node->cb = cb;
+                    node->next = sui_rclick_head;
+                    sui_rclick_head = node;
+                    gtk_widget_add_events(wd, GDK_BUTTON_PRESS_MASK);
+                    g_signal_connect(wd, "button-press-event", G_CALLBACK(sui_gtk3_btn_press), node);
+                }
+            }
+#elif defined(_WIN32)
+            HWND hwnd = (HWND)(uintptr_t)uiControlHandle(ctrl);
+            if (hwnd) {
+                StradaUIRClickNode *node = (StradaUIRClickNode *)calloc(1, sizeof(StradaUIRClickNode));
+                if (node) {
+                    node->ctrl = (void *)ctrl;
+                    node->kind = 2;
+                    strada_incref(cb);
+                    node->cb = cb;
+                    node->next = sui_rclick_head;
+                    sui_rclick_head = node;
+                    SetWindowSubclass(hwnd, sui_win32_subclass_proc, (UINT_PTR)node, (DWORD_PTR)node);
+                }
+            }
+#endif
+        }
+    }
+}
+
+func control_on_hover(int $c, scalar $on_enter, scalar $on_leave) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+        if (ctrl && (!sui_is_undef(on_enter) || !sui_is_undef(on_leave))) {
+#ifdef __APPLE__
+            id vw = sui_resolve_nsview(ctrl);
+            id tgt = sui_ensure_rclick_target();
+            if (vw && tgt) {
+                typedef BOOL (*msg_bool_sel)(id, SEL, SEL);
+                SEL selAddTA = sel_registerName("addTrackingArea:");
+                Class clsTA = objc_getClass("NSTrackingArea");
+                if (clsTA && ((msg_bool_sel)objc_msgSend)(vw, sel_registerName("respondsToSelector:"), selAddTA)) {
+                    typedef id (*msg_id_0)(id, SEL);
+                    typedef id (*msg_id_ta)(id, SEL, SuiRect, unsigned long, id, id);
+                    typedef void (*msg_void_id)(id, SEL, id);
+                    SuiRect zeroRect = { { 0.0, 0.0 }, { 0.0, 0.0 } };
+                    unsigned long opts = 0x01UL | 0x20UL | 0x200UL;
+                    id allocTA = ((msg_id_0)objc_msgSend)((id)clsTA, sel_registerName("alloc"));
+                    id ta = ((msg_id_ta)objc_msgSend)(allocTA, sel_registerName("initWithRect:options:owner:userInfo:"), zeroRect, opts, tgt, NULL);
+                    if (ta) {
+                        StradaUIHoverNode *node = (StradaUIHoverNode *)calloc(1, sizeof(StradaUIHoverNode));
+                        if (node) {
+                            node->area = (void *)ta;
+                            node->ctrl = (void *)ctrl;
+                            if (!sui_is_undef(on_enter)) { strada_incref(on_enter); node->on_enter = on_enter; }
+                            if (!sui_is_undef(on_leave)) { strada_incref(on_leave); node->on_leave = on_leave; }
+                            node->next = sui_hover_head;
+                            sui_hover_head = node;
+                        }
+                        ((msg_void_id)objc_msgSend)(vw, selAddTA, ta);
+                        ((void (*)(id, SEL))objc_msgSend)(ta, sel_registerName("release"));
+                    }
+                }
+            }
+#elif defined(SUI_HAS_GTK3)
+            GtkWidget *wd = GTK_WIDGET((uintptr_t)uiControlHandle(ctrl));
+            if (wd) {
+                StradaUIHoverNode *node = (StradaUIHoverNode *)calloc(1, sizeof(StradaUIHoverNode));
+                if (node) {
+                    node->ctrl = (void *)ctrl;
+                    if (!sui_is_undef(on_enter)) { strada_incref(on_enter); node->on_enter = on_enter; }
+                    if (!sui_is_undef(on_leave)) { strada_incref(on_leave); node->on_leave = on_leave; }
+                    node->next = sui_hover_head;
+                    sui_hover_head = node;
+                    gtk_widget_add_events(wd, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
+                    g_signal_connect(wd, "enter-notify-event", G_CALLBACK(sui_gtk3_enter_cb), node);
+                    g_signal_connect(wd, "leave-notify-event", G_CALLBACK(sui_gtk3_leave_cb), node);
+                }
+            }
+#else
+            (void)on_enter; (void)on_leave;
+#endif
+        }
+    }
+}
+
+func dialog_confirm(int $win, str $title, str $msg) int {
+    my int $res = 0;
+    __C__ {
+        (void)win;
+        char *t = strada_to_str(title);
+        char *m = strada_to_str(msg);
+#ifdef __APPLE__
+        typedef id (*msg_id_0)(id, SEL);
+        typedef id (*msg_id_cstr)(id, SEL, const char *);
+        typedef id (*msg_id_id)(id, SEL, id);
+        typedef void (*msg_void_id)(id, SEL, id);
+        typedef long (*msg_long_0)(id, SEL);
+        Class clsAlert = objc_getClass("NSAlert");
+        Class clsStr = objc_getClass("NSString");
+        if (clsAlert && clsStr) {
+            id alert = ((msg_id_0)objc_msgSend)((id)clsAlert, sel_registerName("new"));
+            id nsT = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), t ? t : "Confirm");
+            id nsM = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), m ? m : "");
+            id nsOK = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "OK");
+            id nsCa = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "Cancel");
+            ((msg_void_id)objc_msgSend)(alert, sel_registerName("setMessageText:"), nsT);
+            ((msg_void_id)objc_msgSend)(alert, sel_registerName("setInformativeText:"), nsM);
+            ((msg_id_id)objc_msgSend)(alert, sel_registerName("addButtonWithTitle:"), nsOK);
+            ((msg_id_id)objc_msgSend)(alert, sel_registerName("addButtonWithTitle:"), nsCa);
+            long rc = ((msg_long_0)objc_msgSend)(alert, sel_registerName("runModal"));
+            strada_decref(res);
+            res = strada_new_int(rc == 1000L ? 1 : 0);
+            ((void (*)(id, SEL))objc_msgSend)(alert, sel_registerName("release"));
+        }
+#elif defined(SUI_HAS_GTK3)
+        uiWindow *w = (uiWindow *)(intptr_t)strada_to_int(win);
+        GtkWindow *pw = w ? GTK_WINDOW((uintptr_t)uiControlHandle(uiControl(w))) : NULL;
+        GtkWidget *dlg = gtk_message_dialog_new(pw, GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION, GTK_BUTTONS_OK_CANCEL, "%s", t ? t : "Confirm");
+        gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg), "%s", m ? m : "");
+        gint r = gtk_dialog_run(GTK_DIALOG(dlg));
+        gtk_widget_destroy(dlg);
+        strada_decref(res);
+        res = strada_new_int(r == GTK_RESPONSE_OK ? 1 : 0);
+#elif defined(_WIN32)
+        uiWindow *w = (uiWindow *)(intptr_t)strada_to_int(win);
+        HWND pw = w ? (HWND)(uintptr_t)uiControlHandle(uiControl(w)) : NULL;
+        int r = MessageBoxA(pw, m ? m : "", t ? t : "Confirm", MB_OKCANCEL | MB_ICONQUESTION);
+        strada_decref(res);
+        res = strada_new_int(r == IDOK ? 1 : 0);
+#endif
+        free(t);
+        free(m);
+    }
+    return $res;
+}
+
+func dialog_prompt(int $win, str $title, str $msg, str $default_val) scalar {
+    my scalar $res = undef;
+    __C__ {
+        (void)win;
+        char *t = strada_to_str(title);
+        char *m = strada_to_str(msg);
+        char *d = strada_to_str(default_val);
+#ifdef __APPLE__
+        typedef id (*msg_id_0)(id, SEL);
+        typedef id (*msg_id_cstr)(id, SEL, const char *);
+        typedef id (*msg_id_id)(id, SEL, id);
+        typedef id (*msg_id_rect)(id, SEL, SuiRect);
+        typedef void (*msg_void_id)(id, SEL, id);
+        typedef long (*msg_long_0)(id, SEL);
+        typedef const char *(*msg_cstr_0)(id, SEL);
+        Class clsAlert = objc_getClass("NSAlert");
+        Class clsField = objc_getClass("NSTextField");
+        Class clsStr = objc_getClass("NSString");
+        if (clsAlert && clsField && clsStr) {
+            id alert = ((msg_id_0)objc_msgSend)((id)clsAlert, sel_registerName("new"));
+            id nsT = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), t ? t : "Input");
+            id nsM = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), m ? m : "");
+            id nsD = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), d ? d : "");
+            id nsOK = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "OK");
+            id nsCa = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "Cancel");
+            SuiRect fr = { { 0.0, 0.0 }, { 280.0, 24.0 } };
+            id tf = ((msg_id_0)objc_msgSend)((id)clsField, sel_registerName("alloc"));
+            tf = ((msg_id_rect)objc_msgSend)(tf, sel_registerName("initWithFrame:"), fr);
+            ((msg_void_id)objc_msgSend)(tf, sel_registerName("setStringValue:"), nsD);
+            ((msg_void_id)objc_msgSend)(alert, sel_registerName("setMessageText:"), nsT);
+            ((msg_void_id)objc_msgSend)(alert, sel_registerName("setInformativeText:"), nsM);
+            ((msg_void_id)objc_msgSend)(alert, sel_registerName("setAccessoryView:"), tf);
+            ((msg_id_id)objc_msgSend)(alert, sel_registerName("addButtonWithTitle:"), nsOK);
+            ((msg_id_id)objc_msgSend)(alert, sel_registerName("addButtonWithTitle:"), nsCa);
+            id awin = ((msg_id_0)objc_msgSend)(alert, sel_registerName("window"));
+            if (awin) ((msg_void_id)objc_msgSend)(awin, sel_registerName("setInitialFirstResponder:"), tf);
+            long rc = ((msg_long_0)objc_msgSend)(alert, sel_registerName("runModal"));
+            if (rc == 1000L) {
+                id sval = ((msg_id_0)objc_msgSend)(tf, sel_registerName("stringValue"));
+                const char *u = sval ? ((msg_cstr_0)objc_msgSend)(sval, sel_registerName("UTF8String")) : "";
+                strada_decref(res);
+                res = strada_new_str(u ? u : "");
+            }
+            ((void (*)(id, SEL))objc_msgSend)(tf, sel_registerName("release"));
+            ((void (*)(id, SEL))objc_msgSend)(alert, sel_registerName("release"));
+        }
+#elif defined(SUI_HAS_GTK3)
+        uiWindow *w = (uiWindow *)(intptr_t)strada_to_int(win);
+        GtkWindow *pw = w ? GTK_WINDOW((uintptr_t)uiControlHandle(uiControl(w))) : NULL;
+        GtkWidget *dlg = gtk_dialog_new_with_buttons(t ? t : "Input", pw, GTK_DIALOG_MODAL,
+                                                     "Cancel", GTK_RESPONSE_CANCEL,
+                                                     "OK", GTK_RESPONSE_OK, NULL);
+        GtkWidget *ca = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+        GtkWidget *lbl = gtk_label_new(m ? m : "");
+        GtkWidget *ent = gtk_entry_new();
+        gtk_entry_set_text(GTK_ENTRY(ent), d ? d : "");
+        gtk_container_add(GTK_CONTAINER(ca), lbl);
+        gtk_container_add(GTK_CONTAINER(ca), ent);
+        gtk_widget_show_all(dlg);
+        if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_OK) {
+            const char *txt = gtk_entry_get_text(GTK_ENTRY(ent));
+            strada_decref(res);
+            res = strada_new_str(txt ? txt : "");
+        }
+        gtk_widget_destroy(dlg);
+#endif
+        free(t);
+        free(m);
+        free(d);
+    }
+    return $res;
 }

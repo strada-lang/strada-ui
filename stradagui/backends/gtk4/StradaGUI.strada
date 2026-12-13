@@ -576,3 +576,38 @@ func widget_disable_context_menu(int $w) void {
 func show_context_menu(int $w, scalar $items, num $x, num $y, scalar $on_select) void {
     gtk4::show_context_menu($w, $items, $x, $y, $on_select);
 }
+
+func widget_set_tooltip(int $w, str $tip) void {
+    gtk4::widget_set_tooltip_text($w, $tip);
+}
+
+func widget_set_enabled(int $w, int $en) void {
+    gtk4::widget_set_sensitive($w, $en != 0 ? 1 : 0);
+}
+
+func widget_set_visible(int $w, int $vis) void {
+    gtk4::widget_set_visible($w, $vis != 0 ? 1 : 0);
+}
+
+func widget_on_double_click(int $w, scalar $cb) void {
+    gtk4::widget_on_click($w, 1, func (int $wd, int $np, num $x, num $y) void {
+        if ($np == 2 && defined($cb)) { $cb->($wd); }
+    });
+}
+
+func widget_on_hover(int $w, scalar $on_enter, scalar $on_leave) void {
+    if (defined($on_enter)) { gtk4::widget_on_hover_enter($w, $on_enter); }
+    if (defined($on_leave)) { gtk4::widget_on_hover_leave($w, $on_leave); }
+}
+
+func confirm(int $win, str $title, str $msg, scalar $cb) void {
+    gtk4::dialog_confirm($win, $title, $msg, $cb);
+}
+
+func prompt(int $win, str $title, str $msg, str $default_val, scalar $cb) void {
+    gtk4::dialog_prompt($win, $title, $msg, $default_val, $cb);
+}
+
+func save_file_dialog(int $win, scalar $cb) void {
+    gtk4::file_dialog_save($win, "Save File", "", $cb);
+}

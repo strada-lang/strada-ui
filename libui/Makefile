@@ -24,8 +24,9 @@ else ifneq (,$(findstring MINGW,$(UNAME_S))$(findstring MSYS,$(UNAME_S))$(findst
     EXE_EXT       = .exe
 else
     # Linux / BSD (libui-ng uses GTK 3 on Unix)
+    GTK3_CFLAGS  := $(shell pkg-config --cflags gtk+-3.0 2>/dev/null)
     GTK3_LIBS    := $(shell pkg-config --libs gtk+-3.0 2>/dev/null)
-    LIBUI_CFLAGS  = -I$(LIBUI_DIR)
+    LIBUI_CFLAGS  = -I$(LIBUI_DIR) $(GTK3_CFLAGS)
     LIBUI_LDFLAGS = $(LIBUI_A) $(GTK3_LIBS) -lm -ldl
     EXE_EXT       =
 endif

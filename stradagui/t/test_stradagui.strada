@@ -150,7 +150,14 @@ func main() int {
 
         StradaGUI::widget_on_right_click($btn, func (int $w, num $x, num $y) void {});
         StradaGUI::widget_disable_context_menu($win);
-        ok(1, "StradaGUI widget_on_right_click & widget_disable_context_menu attached");
+        StradaGUI::widget_set_tooltip($btn, "Portable tooltip");
+        StradaGUI::widget_set_enabled($btn, 0);
+        StradaGUI::widget_set_enabled($btn, 1);
+        StradaGUI::widget_set_visible($lbl, 0);
+        StradaGUI::widget_set_visible($lbl, 1);
+        StradaGUI::widget_on_double_click($btn, func (int $w) void {});
+        StradaGUI::widget_on_hover($btn, func (int $w, num $x, num $y) void {}, func (int $w) void {});
+        ok(1, "StradaGUI right-click, tooltip, enabled, visible, dblclick & hover attached");
 
         StradaGUI::window_set_child($win, $tabs);
 
