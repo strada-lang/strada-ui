@@ -572,3 +572,15 @@ func open_file_dialog(int $win, scalar $cb) void {
         $cb->("" . $p);
     }
 }
+
+func widget_on_right_click(int $w, scalar $cb) void {
+    libui::control_on_right_click($w, $cb);
+}
+
+func widget_disable_context_menu(int $w) void {
+    libui::control_disable_context_menu($w);
+}
+
+func show_context_menu(int $w, scalar $items, num $x, num $y, scalar $on_select) void {
+    libui::show_context_menu($w, $items, $on_select);
+}

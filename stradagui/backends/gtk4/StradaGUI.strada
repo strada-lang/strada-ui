@@ -564,3 +564,15 @@ func new_split(int $start_child, int $end_child, int $pos) int {
 func open_file_dialog(int $win, scalar $cb) void {
     gtk4::file_dialog_open($win, "Open File", $cb);
 }
+
+func widget_on_right_click(int $w, scalar $cb) void {
+    gtk4::widget_on_right_click($w, $cb);
+}
+
+func widget_disable_context_menu(int $w) void {
+    gtk4::widget_disable_context_menu($w);
+}
+
+func show_context_menu(int $w, scalar $items, num $x, num $y, scalar $on_select) void {
+    gtk4::show_context_menu($w, $items, $x, $y, $on_select);
+}

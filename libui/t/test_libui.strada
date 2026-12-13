@@ -148,6 +148,10 @@ func main() int {
     libui::box_append($vbox, $img_btn, 0);
     ok($ecb != 0 && libui::editable_combobox_text($ecb) eq "Custom Choice" && $dtp != 0 && $fb != 0 && $img_rc == 0, "editable_combobox, date_time_picker, font_button & control_set_image_from_file");
 
+    libui::control_on_right_click($btn, func (int $c, num $x, num $y) void {});
+    libui::control_disable_context_menu($win);
+    ok(1, "control_on_right_click & control_disable_context_menu attached cleanly");
+
     libui::window_set_child($win, $tab);
 
     # Register & replace callback + queue_main round-trip

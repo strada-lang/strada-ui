@@ -167,6 +167,124 @@ typedef struct StradaUITableWrap {
 
 static StradaUITableWrap *sui_table_head = NULL;
 
+/* Right-click gesture recognizers & popup context menu state (macOS AppKit) */
+typedef struct StradaUIRClickNode {
+    void *gesture;
+    void *ctrl;
+    StradaValue *cb;
+    struct StradaUIRClickNode *next;
+} StradaUIRClickNode;
+
+static StradaUIRClickNode *sui_rclick_head = NULL;
+
+typedef struct StradaUIPopupCtx {
+    StradaValue *cb;
+    char **actions;
+    int count;
+} StradaUIPopupCtx;
+
+static StradaUIPopupCtx *sui_popup_ctx = NULL;
+
+static void sui_popup_ctx_clear(void) {
+    if (!sui_popup_ctx) return;
+    if (sui_popup_ctx->cb) strada_decref(sui_popup_ctx->cb);
+    if (sui_popup_ctx->actions) {
+        for (int i = 0; i < sui_popup_ctx->count; i++) {
+            free(sui_popup_ctx->actions[i]);
+        }
+        free(sui_popup_ctx->actions);
+    }
+    free(sui_popup_ctx);
+    sui_popup_ctx = NULL;
+}
+
+#ifdef __APPLE__
+typedef struct {
+    double x;
+    double y;
+} SuiPoint;
+
+static id sui_rclick_target_instance = NULL;
+
+static id sui_resolve_nsview(uiControl *ctrl) {
+    if (!ctrl) return NULL;
+    id obj = (id)(uintptr_t)uiControlHandle(ctrl);
+    if (!obj) return NULL;
+    typedef BOOL (*msg_bool_id)(id, SEL, id);
+    typedef BOOL (*msg_bool_sel)(id, SEL, SEL);
+    typedef id (*msg_id_0)(id, SEL);
+    Class clsWin = objc_getClass("NSWindow");
+    if (clsWin && ((msg_bool_id)objc_msgSend)(obj, sel_registerName("isKindOfClass:"), (id)clsWin)) {
+        id cv = ((msg_id_0)objc_msgSend)(obj, sel_registerName("contentView"));
+        if (cv) return cv;
+    }
+    SEL selDoc = sel_registerName("documentView");
+    if (((msg_bool_sel)objc_msgSend)(obj, sel_registerName("respondsToSelector:"), selDoc)) {
+        id doc = ((msg_id_0)objc_msgSend)(obj, selDoc);
+        if (doc) return doc;
+    }
+    return obj;
+}
+
+static void sui_objc_right_click(id self, SEL _cmd, id sender) {
+    (void)self;
+    (void)_cmd;
+    StradaUIRClickNode *cur = sui_rclick_head;
+    while (cur) {
+        if (cur->gesture == (void *)sender) break;
+        cur = cur->next;
+    }
+    if (!cur || !cur->cb) return;
+    double px = 0.0, py = 0.0;
+    typedef id (*msg_id_0)(id, SEL);
+    typedef SuiPoint (*msg_pt_id)(id, SEL, id);
+    id vw = ((msg_id_0)objc_msgSend)(sender, sel_registerName("view"));
+    if (vw) {
+        SuiPoint pt = ((msg_pt_id)objc_msgSend)(sender, sel_registerName("locationInView:"), vw);
+        px = pt.x;
+        py = pt.y;
+    }
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)cur->ctrl);
+    StradaValue *a1 = strada_new_num(px);
+    StradaValue *a2 = strada_new_num(py);
+    StradaValue *ret = strada_closure_call3_pin(cur->cb, a0, a1, a2);
+    if (ret) strada_decref(ret);
+}
+
+static void sui_objc_popup_item(id self, SEL _cmd, id sender) {
+    (void)self;
+    (void)_cmd;
+    if (!sui_popup_ctx || !sui_popup_ctx->cb || !sender) return;
+    typedef long (*msg_long_0)(id, SEL);
+    long tag = ((msg_long_0)objc_msgSend)(sender, sel_registerName("tag"));
+    if (tag >= 0 && tag < (long)sui_popup_ctx->count && sui_popup_ctx->actions[tag]) {
+        StradaValue *a0 = strada_new_str(sui_popup_ctx->actions[tag]);
+        StradaValue *ret = strada_closure_call1_pin(sui_popup_ctx->cb, a0);
+        if (ret) strada_decref(ret);
+    }
+}
+
+static id sui_ensure_rclick_target(void) {
+    if (sui_rclick_target_instance) return sui_rclick_target_instance;
+    Class cls = objc_getClass("StradaUIRClickTarget");
+    if (!cls) {
+        Class base = objc_getClass("NSObject");
+        cls = objc_allocateClassPair(base, "StradaUIRClickTarget", 0);
+        if (cls) {
+            class_addMethod(cls, sel_registerName("suiRightClick:"), (IMP)sui_objc_right_click, "v@:@");
+            class_addMethod(cls, sel_registerName("suiPopupItem:"), (IMP)sui_objc_popup_item, "v@:@");
+            objc_registerClassPair(cls);
+        }
+    }
+    if (cls) {
+        typedef id (*msg_id_0)(id, SEL);
+        id inst = ((msg_id_0)objc_msgSend)((id)cls, sel_registerName("alloc"));
+        sui_rclick_target_instance = ((msg_id_0)objc_msgSend)(inst, sel_registerName("init"));
+    }
+    return sui_rclick_target_instance;
+}
+#endif
+
 static StradaUITableWrap *sui_table_find(uiTable *t) {
     StradaUITableWrap *cur = sui_table_head;
     while (cur) {
@@ -256,6 +374,15 @@ static void sui_cb_clear_all(void) {
         free(tc);
         tc = next;
     }
+    StradaUIRClickNode *rc = sui_rclick_head;
+    sui_rclick_head = NULL;
+    while (rc) {
+        StradaUIRClickNode *next = rc->next;
+        if (rc->cb) strada_decref(rc->cb);
+        free(rc);
+        rc = next;
+    }
+    sui_popup_ctx_clear();
 }
 
 /* =========================================================================
@@ -2874,4 +3001,152 @@ func control_set_image_from_file(int $c, str $path) int {
 #endif
     }
     return $ok;
+}
+
+func control_on_right_click(int $c, scalar $cb) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+#ifdef __APPLE__
+        id vw = sui_resolve_nsview(ctrl);
+        id tgt = sui_ensure_rclick_target();
+        if (vw && tgt) {
+            typedef id (*msg_id_0)(id, SEL);
+            typedef id (*msg_id_id_sel)(id, SEL, id, SEL);
+            typedef void (*msg_void_id)(id, SEL, id);
+            typedef void (*msg_void_ulong)(id, SEL, unsigned long);
+            typedef void (*msg_void_long)(id, SEL, long);
+            typedef void (*msg_void_bool)(id, SEL, BOOL);
+            Class clsRec = objc_getClass("NSClickGestureRecognizer");
+            if (clsRec) {
+                id allocRec = ((msg_id_0)objc_msgSend)((id)clsRec, sel_registerName("alloc"));
+                id rec = ((msg_id_id_sel)objc_msgSend)(allocRec, sel_registerName("initWithTarget:action:"), tgt, sel_registerName("suiRightClick:"));
+                if (rec) {
+                    ((msg_void_ulong)objc_msgSend)(rec, sel_registerName("setButtonMask:"), 2UL);
+                    ((msg_void_long)objc_msgSend)(rec, sel_registerName("setNumberOfClicksRequired:"), 1L);
+                    ((msg_void_bool)objc_msgSend)(rec, sel_registerName("setDelaysSecondaryMouseButtonEvents:"), (BOOL)1);
+                    StradaUIRClickNode *node = (StradaUIRClickNode *)calloc(1, sizeof(StradaUIRClickNode));
+                    if (node) {
+                        node->gesture = (void *)rec;
+                        node->ctrl = (void *)ctrl;
+                        if (!sui_is_undef(cb)) {
+                            strada_incref(cb);
+                            node->cb = cb;
+                        }
+                        node->next = sui_rclick_head;
+                        sui_rclick_head = node;
+                    }
+                    ((msg_void_id)objc_msgSend)(vw, sel_registerName("addGestureRecognizer:"), rec);
+                    ((void (*)(id, SEL))objc_msgSend)(rec, sel_registerName("release"));
+                }
+            }
+        }
+#else
+        (void)ctrl; (void)cb;
+#endif
+    }
+}
+
+func control_disable_context_menu(int $c) void {
+    libui::control_on_right_click($c, undef);
+}
+
+func show_context_menu(int $c, scalar $items, scalar $on_select) void {
+    __C__ {
+        uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
+#ifdef __APPLE__
+        id vw = sui_resolve_nsview(ctrl);
+        id tgt = sui_ensure_rclick_target();
+        StradaArray *av = strada_deref_array(items);
+        size_t n = av ? strada_array_length(av) : 0;
+        if (vw && tgt && n > 0) {
+            sui_popup_ctx_clear();
+            sui_popup_ctx = (StradaUIPopupCtx *)calloc(1, sizeof(StradaUIPopupCtx));
+            if (sui_popup_ctx) {
+                if (!sui_is_undef(on_select)) {
+                    strada_incref(on_select);
+                    sui_popup_ctx->cb = on_select;
+                }
+                sui_popup_ctx->actions = (char **)calloc(n, sizeof(char *));
+                sui_popup_ctx->count = (int)n;
+            }
+
+            typedef id (*msg_id_0)(id, SEL);
+            typedef id (*msg_id_cstr)(id, SEL, const char *);
+            typedef id (*msg_id_id)(id, SEL, id);
+            typedef id (*msg_id_id_sel_id)(id, SEL, id, SEL, id);
+            typedef void (*msg_void_id)(id, SEL, id);
+            typedef void (*msg_void_bool)(id, SEL, BOOL);
+            typedef void (*msg_void_long)(id, SEL, long);
+
+            Class clsMenu = objc_getClass("NSMenu");
+            Class clsItem = objc_getClass("NSMenuItem");
+            Class clsStr = objc_getClass("NSString");
+            Class clsApp = objc_getClass("NSApplication");
+            id menu = ((msg_id_0)objc_msgSend)((id)clsMenu, sel_registerName("alloc"));
+            id emptyTitle = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "");
+            menu = ((msg_id_id)objc_msgSend)(menu, sel_registerName("initWithTitle:"), emptyTitle);
+            ((msg_void_bool)objc_msgSend)(menu, sel_registerName("setAutoenablesItems:"), (BOOL)0);
+
+            for (size_t i = 0; i < n; i++) {
+                StradaHash *hv = strada_deref_hash(av->elements[av->head + i]);
+                char *lbl = NULL;
+                char *act = NULL;
+                int is_sep = 0;
+                if (hv) {
+                    StradaValue *vtype = strada_hash_get(hv, "type");
+                    StradaValue *vlbl = strada_hash_get(hv, "label");
+                    StradaValue *vact = strada_hash_get(hv, "action");
+                    char *ts = vtype ? strada_to_str(vtype) : NULL;
+                    if (ts && (strcmp(ts, "separator") == 0 || strcmp(ts, "-") == 0)) {
+                        is_sep = 1;
+                    }
+                    free(ts);
+                    lbl = vlbl ? strada_to_str(vlbl) : strdup("Item");
+                    act = vact ? strada_to_str(vact) : strdup(lbl ? lbl : "");
+                } else {
+                    lbl = strada_to_str(av->elements[av->head + i]);
+                    if (lbl && (strcmp(lbl, "-") == 0 || strcmp(lbl, "---") == 0)) {
+                        is_sep = 1;
+                    }
+                    act = strdup(lbl ? lbl : "");
+                }
+                if (is_sep) {
+                    id sep = ((msg_id_0)objc_msgSend)((id)clsItem, sel_registerName("separatorItem"));
+                    ((msg_void_id)objc_msgSend)(menu, sel_registerName("addItem:"), sep);
+                } else {
+                    if (sui_popup_ctx && sui_popup_ctx->actions) {
+                        sui_popup_ctx->actions[i] = strdup((act && act[0]) ? act : (lbl ? lbl : ""));
+                    }
+                    id nsLbl = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), lbl ? lbl : "");
+                    id nsKey = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "");
+                    id allocIt = ((msg_id_0)objc_msgSend)((id)clsItem, sel_registerName("alloc"));
+                    id mi = ((msg_id_id_sel_id)objc_msgSend)(allocIt, sel_registerName("initWithTitle:action:keyEquivalent:"), nsLbl, sel_registerName("suiPopupItem:"), nsKey);
+                    if (mi) {
+                        ((msg_void_id)objc_msgSend)(mi, sel_registerName("setTarget:"), tgt);
+                        ((msg_void_long)objc_msgSend)(mi, sel_registerName("setTag:"), (long)i);
+                        ((msg_void_bool)objc_msgSend)(mi, sel_registerName("setEnabled:"), (BOOL)1);
+                        ((msg_void_id)objc_msgSend)(menu, sel_registerName("addItem:"), mi);
+                        ((void (*)(id, SEL))objc_msgSend)(mi, sel_registerName("release"));
+                    }
+                }
+                free(lbl);
+                free(act);
+            }
+
+            id app = ((msg_id_0)objc_msgSend)((id)clsApp, sel_registerName("sharedApplication"));
+            id curEv = app ? ((msg_id_0)objc_msgSend)(app, sel_registerName("currentEvent")) : NULL;
+            if (curEv) {
+                typedef void (*msg_popup)(id, SEL, id, id, id);
+                ((msg_popup)objc_msgSend)((id)clsMenu, sel_registerName("popUpContextMenu:withEvent:forView:"), menu, curEv, vw);
+            } else {
+                typedef BOOL (*msg_popup_pos)(id, SEL, id, SuiPoint, id);
+                SuiPoint pt = { 16.0, 16.0 };
+                ((msg_popup_pos)objc_msgSend)(menu, sel_registerName("popUpMenuPositioningItem:atLocation:inView:"), NULL, pt, vw);
+            }
+            ((void (*)(id, SEL))objc_msgSend)(menu, sel_registerName("release"));
+        }
+#else
+        (void)ctrl; (void)items; (void)on_select;
+#endif
+    }
 }

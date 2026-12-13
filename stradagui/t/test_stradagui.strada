@@ -148,6 +148,10 @@ func main() int {
         StradaGUI::box_append($vbox, $exp, 0);
         StradaGUI::box_append($vbox, $spl, 0);
 
+        StradaGUI::widget_on_right_click($btn, func (int $w, num $x, num $y) void {});
+        StradaGUI::widget_disable_context_menu($win);
+        ok(1, "StradaGUI widget_on_right_click & widget_disable_context_menu attached");
+
         StradaGUI::window_set_child($win, $tabs);
 
         StradaGUI::queue_main(func () void {

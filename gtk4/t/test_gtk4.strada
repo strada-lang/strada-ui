@@ -62,7 +62,9 @@ func main() int {
         gtk4::widget_on_focus_enter($btn, func (int $w) void {});
         gtk4::widget_on_focus_leave($btn, func (int $w) void {});
         gtk4::widget_on_click($btn, 3, func (int $w, int $np, num $x, num $y) void {});
-        ok(1, "widget hover/focus/click controllers attached");
+        gtk4::widget_on_right_click($btn, func (int $w, num $x, num $y) void {});
+        gtk4::widget_disable_context_menu($win);
+        ok(1, "widget hover/focus/click/right_click/disable_context_menu controllers attached");
 
         # CheckButton, ToggleButton, Switch
         my int $chk = gtk4::check_button_new_with_label("Opt");

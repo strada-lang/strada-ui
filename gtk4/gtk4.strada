@@ -239,6 +239,51 @@ static void sgtk_tramp_gesture_click(GtkGestureClick *gest, int n_press, double 
     if (ret) strada_decref(ret);
 }
 
+/* Capture-phase right-click trampoline: claims sequence so default menu stays suppressed */
+static void sgtk_tramp_right_click(GtkGestureClick *gest, int n_press, double x, double y, gpointer user_data) {
+    (void)n_press;
+    gtk_gesture_set_state(GTK_GESTURE(gest), GTK_EVENT_SEQUENCE_CLAIMED);
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return;
+    GtkWidget *wd = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gest));
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)wd);
+    StradaValue *a1 = strada_new_num(x);
+    StradaValue *a2 = strada_new_num(y);
+    StradaValue *ret = strada_closure_call3_pin(cb, a0, a1, a2);
+    if (ret) strada_decref(ret);
+}
+
+typedef struct {
+    StradaValue *cb;
+    char *action;
+} SgtkCtxAction;
+
+static void sgtk_ctx_action_free(gpointer data, GClosure *unused_closure) {
+    (void)unused_closure;
+    SgtkCtxAction *ca = (SgtkCtxAction *)data;
+    if (!ca) return;
+    if (ca->cb) strada_decref(ca->cb);
+    free(ca->action);
+    free(ca);
+}
+
+static void sgtk_tramp_ctx_item(GSimpleAction *act, GVariant *param, gpointer user_data) {
+    (void)act;
+    (void)param;
+    SgtkCtxAction *ca = (SgtkCtxAction *)user_data;
+    if (!ca || !ca->cb) return;
+    StradaValue *a0 = strada_new_str(ca->action ? ca->action : "");
+    StradaValue *ret = strada_closure_call1_pin(ca->cb, a0);
+    if (ret) strada_decref(ret);
+}
+
+static void sgtk_popover_closed_cb(GtkPopover *pop, gpointer user_data) {
+    (void)user_data;
+    if (pop && gtk_widget_get_parent(GTK_WIDGET(pop)) != NULL) {
+        gtk_widget_unparent(GTK_WIDGET(pop));
+    }
+}
+
 #if GTK_CHECK_VERSION(4, 10, 0)
 /* GtkAlertDialog async callback */
 static void sgtk_alert_ready(GObject *source, GAsyncResult *res, gpointer user_data) {
@@ -2921,4 +2966,120 @@ func font_button_on_changed(int $btn, scalar $cb) int {
         }
     }
     return $ret;
+}
+
+func widget_on_right_click(int $widget, scalar $cb) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(widget);
+        if (wd && !sgtk_is_undef(cb)) {
+            GtkGesture *gest = gtk_gesture_click_new();
+            gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(gest), 3);
+            gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(gest), GTK_PHASE_CAPTURE);
+            strada_incref(cb);
+            g_signal_connect_data(gest, "pressed", G_CALLBACK(sgtk_tramp_right_click),
+                                  cb, sgtk_destroy_closure, (GConnectFlags)0);
+            gtk_widget_add_controller(wd, GTK_EVENT_CONTROLLER(gest));
+        }
+    }
+}
+
+func widget_disable_context_menu(int $widget) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(widget);
+        if (wd) {
+            GtkGesture *gest = gtk_gesture_click_new();
+            gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(gest), 3);
+            gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(gest), GTK_PHASE_CAPTURE);
+            g_signal_connect_data(gest, "pressed", G_CALLBACK(sgtk_tramp_right_click),
+                                  NULL, NULL, (GConnectFlags)0);
+            gtk_widget_add_controller(wd, GTK_EVENT_CONTROLLER(gest));
+        }
+    }
+}
+
+func show_context_menu(int $widget, scalar $items, num $x, num $y, scalar $on_select) void {
+    __C__ {
+        GtkWidget *wd = (GtkWidget *)(intptr_t)strada_to_int(widget);
+        StradaArray *av = strada_deref_array(items);
+        size_t n = av ? strada_array_length(av) : 0;
+        if (wd && n > 0) {
+            GMenu *root = g_menu_new();
+            GMenu *sec = g_menu_new();
+            GSimpleActionGroup *grp = g_simple_action_group_new();
+            int sec_has_items = 0;
+
+            for (size_t i = 0; i < n; i++) {
+                StradaHash *hv = strada_deref_hash(av->elements[av->head + i]);
+                char *lbl = NULL;
+                char *act = NULL;
+                int is_sep = 0;
+                if (hv) {
+                    StradaValue *vtype = strada_hash_get(hv, "type");
+                    StradaValue *vlbl = strada_hash_get(hv, "label");
+                    StradaValue *vact = strada_hash_get(hv, "action");
+                    char *ts = vtype ? strada_to_str(vtype) : NULL;
+                    if (ts && (strcmp(ts, "separator") == 0 || strcmp(ts, "-") == 0)) is_sep = 1;
+                    free(ts);
+                    lbl = vlbl ? strada_to_str(vlbl) : strdup("Item");
+                    act = vact ? strada_to_str(vact) : strdup(lbl ? lbl : "");
+                } else {
+                    lbl = strada_to_str(av->elements[av->head + i]);
+                    if (lbl && (strcmp(lbl, "-") == 0 || strcmp(lbl, "---") == 0)) is_sep = 1;
+                    act = strdup(lbl ? lbl : "");
+                }
+
+                if (is_sep) {
+                    if (sec_has_items) {
+                        g_menu_append_section(root, NULL, G_MENU_MODEL(sec));
+                        g_object_unref(sec);
+                        sec = g_menu_new();
+                        sec_has_items = 0;
+                    }
+                } else {
+                    char aname[64];
+                    char full_act[80];
+                    snprintf(aname, sizeof(aname), "item_%zu", i);
+                    snprintf(full_act, sizeof(full_act), "ctx.%s", aname);
+                    GSimpleAction *sa = g_simple_action_new(aname, NULL);
+                    if (!sgtk_is_undef(on_select)) {
+                        SgtkCtxAction *ca = (SgtkCtxAction *)calloc(1, sizeof(SgtkCtxAction));
+                        if (ca) {
+                            strada_incref(on_select);
+                            ca->cb = on_select;
+                            ca->action = strdup((act && act[0]) ? act : (lbl ? lbl : ""));
+                            g_signal_connect_data(sa, "activate", G_CALLBACK(sgtk_tramp_ctx_item),
+                                                  ca, sgtk_ctx_action_free, (GConnectFlags)0);
+                        }
+                    }
+                    g_action_map_add_action(G_ACTION_MAP(grp), G_ACTION(sa));
+                    g_object_unref(sa);
+                    g_menu_append(sec, lbl ? lbl : "", full_act);
+                    sec_has_items = 1;
+                }
+                free(lbl);
+                free(act);
+            }
+
+            if (sec_has_items) {
+                g_menu_append_section(root, NULL, G_MENU_MODEL(sec));
+            }
+            g_object_unref(sec);
+
+            gtk_widget_insert_action_group(wd, "ctx", G_ACTION_GROUP(grp));
+            g_object_unref(grp);
+
+            GtkWidget *pop = gtk_popover_menu_new_from_model(G_MENU_MODEL(root));
+            g_object_unref(root);
+            gtk_widget_set_parent(pop, wd);
+            gtk_popover_set_has_arrow(GTK_POPOVER(pop), FALSE);
+            double px = strada_to_num(x);
+            double py = strada_to_num(y);
+            if (px >= 0.0 && py >= 0.0) {
+                GdkRectangle rect = { (int)px, (int)py, 1, 1 };
+                gtk_popover_set_pointing_to(GTK_POPOVER(pop), &rect);
+            }
+            g_signal_connect(pop, "closed", G_CALLBACK(sgtk_popover_closed_cb), NULL);
+            gtk_popover_popup(GTK_POPOVER(pop));
+        }
+    }
 }
