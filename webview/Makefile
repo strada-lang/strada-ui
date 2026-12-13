@@ -35,7 +35,7 @@ else
     EXE_EXT          =
 endif
 
-EXAMPLES = examples/hello$(EXE_EXT) examples/notes$(EXE_EXT)
+EXAMPLES = examples/hello$(EXE_EXT) examples/notes$(EXE_EXT) examples/arcade$(EXE_EXT)
 TESTS    = t/test_webview$(EXE_EXT)
 
 .PHONY: all deps lib examples tests test clean distclean flags
@@ -70,6 +70,9 @@ examples/hello$(EXE_EXT): examples/hello.strada WebView.o $(WEBVIEW_A)
 	$(STRADA) $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
 
 examples/notes$(EXE_EXT): examples/notes.strada WebView.o $(WEBVIEW_A)
+	$(STRADA) $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
+
+examples/arcade$(EXE_EXT): examples/arcade.strada WebView.o $(WEBVIEW_A)
 	$(STRADA) $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
 
 tests: $(TESTS)

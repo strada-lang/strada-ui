@@ -1,0 +1,83 @@
+use lib ".";
+use lib "..";
+use WebView;
+use JSON;
+
+func main() int {
+    my int $w = WebView::create(0);
+    WebView::set_title($w, "Strada Neon Asteroids (WebView GPU Canvas + WebAudio)");
+    WebView::set_size($w, 920, 660, WebView::HINT_NONE());
+
+    my hash %scores = ("best" => 0, "games" => 0);
+
+    WebView::bind_sync($w, "record_score", func (str $req) str {
+        my scalar $a = JSON::decode($req);
+        my int $s = (defined($a) && size($a) > 0) ? int($a->[0]) : 0;
+        $scores{"games"} = int($scores{"games"}) + 1;
+        if ($s > int($scores{"best"})) { $scores{"best"} = $s; }
+        return JSON::encode({ "best" => int($scores{"best"}), "games" => int($scores{"games"}) });
+    });
+
+    WebView::bind_sync($w, "toggle_fs", func (str $req) str {
+        my int $cur = WebView::is_fullscreen($w);
+        WebView::set_fullscreen($w, $cur ? 0 : 1);
+        return JSON::encode({ "fullscreen" => ($cur ? 0 : 1) });
+    });
+
+    my array @menus = (
+        { "title" => "Game", "items" => [
+            { "label" => "New Game", "action" => "game.new", "shortcut" => "Cmd+N" },
+            { "label" => "Toggle Fullscreen", "action" => "game.fs", "shortcut" => "Cmd+F" },
+            { "type" => "separator" },
+            { "label" => "Quit", "type" => "quit", "shortcut" => "Cmd+Q" }
+        ] }
+    );
+    WebView::set_menu($w, "Strada Arcade", \@menus, func (str $act) void {
+        if ($act eq "game.new") {
+            WebView::eval($w, "if (window.resetAsteroids) window.resetAsteroids();");
+        } elsif ($act eq "game.fs") {
+            my int $cur = WebView::is_fullscreen($w);
+            WebView::set_fullscreen($w, $cur ? 0 : 1);
+        }
+    });
+
+    my str $html = "<!doctype html><html><head><meta charset='utf-8'><style>" .
+        "html,body{margin:0;padding:0;overflow:hidden;background:#060913;color:#e2e8f0;font-family:-apple-system,system-ui,sans-serif;}" .
+        "canvas{display:block;width:100vw;height:100vh;}" .
+        "#hud{position:fixed;top:12px;left:16px;right:16px;display:flex;justify-content:space-between;pointer-events:none;font-size:15px;font-weight:700;text-shadow:0 2px 6px #000;}" .
+        "</style></head><body>" .
+        "<div id='hud'><span id='sc'>SCORE: 0 · LIVES: 3 · WAVE: 1</span><span id='best'>BEST: 0 · A/D Turn · W Thrust · Space Fire · F Fullscreen</span></div>" .
+        "<canvas id='c'></canvas><script>" .
+        "const cv=document.getElementById('c'),cx=cx2d();function cx2d(){return cv.getContext('2d');}" .
+        "function rsz(){cv.width=innerWidth;cv.height=innerHeight;}addEventListener('resize',rsz);rsz();" .
+        "let ac=null;function beep(f,d,tp){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=tp||'sawtooth';o.frequency.value=f;g.gain.setValueAtTime(0.09,ac.currentTime);g.gain.exponentialRampToValueAtTime(0.001,ac.currentTime+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}" .
+        "const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'){window.toggle_fs();}if(e.code==='KeyR'&&g.over){window.resetAsteroids();}});addEventListener('keyup',e=>keys[e.code]=false);" .
+        "let g={};function spawnWave(n){g.rocks=[];for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,r=22+Math.random()*18;g.rocks.push({x:Math.random()*cv.width,y:Math.random()*cv.height,vx:Math.cos(a)*(1.2+Math.random()*1.6),vy:Math.sin(a)*(1.2+Math.random()*1.6),r});}}" .
+        "window.resetAsteroids=function(){g={x:cv.width/2,y:cv.height/2,vx:0,vy:0,a:-Math.PI/2,shots:[],parts:[],rocks:[],score:0,lives:3,wave:1,cd:0,inv:90,over:false,shake:0};spawnWave(6);};" .
+        "window.resetAsteroids();" .
+        "function boom(x,y,col,n){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=1+Math.random()*4;g.parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:30,col});}}" .
+        "async function step(){requestAnimationFrame(step);cx.fillStyle='rgba(6,9,19,0.35)';cx.fillRect(0,0,cv.width,cv.height);" .
+        "if(!g.over){if(keys['ArrowLeft']||keys['KeyA'])g.a-=0.075;if(keys['ArrowRight']||keys['KeyD'])g.a+=0.075;" .
+        "if(keys['ArrowUp']||keys['KeyW']){g.vx+=Math.cos(g.a)*0.16;g.vy+=Math.sin(g.a)*0.16;if(Math.random()<0.4)g.parts.push({x:g.x-Math.cos(g.a)*14,y:g.y-Math.sin(g.a)*14,vx:-Math.cos(g.a)*2+(Math.random()-0.5),vy:-Math.sin(g.a)*2+(Math.random()-0.5),life:16,col:'#38bdf8'});}" .
+        "g.vx*=0.988;g.vy*=0.988;g.x=(g.x+g.vx+cv.width)%cv.width;g.y=(g.y+g.vy+cv.height)%cv.height;" .
+        "if(g.cd>0)g.cd--;if(g.inv>0)g.inv--;if(keys['Space']&&g.cd<=0){g.shots.push({x:g.x+Math.cos(g.a)*16,y:g.y+Math.sin(g.a)*16,vx:Math.cos(g.a)*9+g.vx,vy:Math.sin(g.a)*9+g.vy,life:65});g.cd=11;beep(780,0.06,'square');}}" .
+        "g.shots=g.shots.filter(s=>{s.x=(s.x+s.vx+cv.width)%cv.width;s.y=(s.y+s.vy+cv.height)%cv.height;s.life--;return s.life>0;});" .
+        "const nr=[];for(const rk of g.rocks){rk.x=(rk.x+rk.vx+cv.width)%cv.width;rk.y=(rk.y+rk.vy+cv.height)%cv.height;let hit=false;" .
+        "for(const s of g.shots){if(Math.hypot(s.x-rk.x,s.y-rk.y)<rk.r){s.life=0;hit=true;g.score+=100;beep(160,0.14,'sawtooth');boom(rk.x,rk.y,'#fb923c',12);if(rk.r>20){nr.push({x:rk.x,y:rk.y,vx:rk.vy*1.2,vy:-rk.vx*1.2,r:rk.r*0.56},{x:rk.x,y:rk.y,vx:-rk.vy*1.2,vy:rk.vx*1.2,r:rk.r*0.56});}break;}}" .
+        "if(!hit){nr.push(rk);if(!g.over&&g.inv<=0&&Math.hypot(g.x-rk.x,g.y-rk.y)<rk.r+11){g.lives--;g.inv=100;g.shake=14;boom(g.x,g.y,'#f87171',22);beep(95,0.28,'sawtooth');if(g.lives<=0){g.over=true;window.record_score(g.score).then(res=>{if(res)document.getElementById('best').textContent='BEST: '+res.best+' · Games: '+res.games+' · R Retry';});}}}}" .
+        "g.rocks=nr;if(!g.over&&g.rocks.length===0){g.wave++;spawnWave(5+g.wave*2);}" .
+        "cx.save();if(g.shake>0){cx.translate((Math.random()-0.5)*g.shake,(Math.random()-0.5)*g.shake);g.shake*=0.85;}" .
+        "cx.strokeStyle='#f43f5e';cx.lineWidth=2;g.rocks.forEach(rk=>{cx.beginPath();cx.arc(rk.x,rk.y,rk.r,0,Math.PI*2);cx.stroke();});" .
+        "cx.fillStyle='#38bdf8';g.shots.forEach(s=>{cx.beginPath();cx.arc(s.x,s.y,3,0,Math.PI*2);cx.fill();});" .
+        "g.parts=g.parts.filter(p=>{p.x+=p.vx;p.y+=p.vy;p.life--;cx.fillStyle=p.col;cx.globalAlpha=Math.max(0,p.life/30);cx.fillRect(p.x,p.y,3,3);return p.life>0;});cx.globalAlpha=1;" .
+        "if(!g.over&&(Math.floor(g.inv/6)%2===0)){cx.save();cx.translate(g.x,g.y);cx.rotate(g.a);cx.strokeStyle='#2dd4bf';cx.lineWidth=2.5;cx.beginPath();cx.moveTo(16,0);cx.lineTo(-12,-10);cx.lineTo(-8,0);cx.lineTo(-12,10);cx.closePath();cx.stroke();cx.restore();}" .
+        "else if(g.over){cx.fillStyle='#f87171';cx.font='bold 40px system-ui';cx.textAlign='center';cx.fillText('GAME OVER — PRESS R TO RESTART',cv.width/2,cv.height/2);}" .
+        "cx.restore();document.getElementById('sc').textContent='SCORE: '+g.score+' · LIVES: '+g.lives+' · WAVE: '+g.wave;}requestAnimationFrame(step);" .
+        "</script></body></html>";
+
+    WebView::set_html($w, $html);
+    WebView::dispatch($w, func (int $wv) void { WebView::activate($wv); });
+    WebView::run($w);
+    WebView::destroy($w);
+    return 0;
+}

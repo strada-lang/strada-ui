@@ -1,0 +1,186 @@
+use lib ".";
+use lib "..";
+use libui;
+
+func init_bricks(scalar $bricks, int $w) void {
+    @{$bricks} = ();
+    my int $cols = 10;
+    my int $rows = 5;
+    my num $margin = 28.0;
+    my num $gap = 6.0;
+    my num $bw = ((0.0 + $w) - 2.0 * $margin - ($cols - 1) * $gap) / (0.0 + $cols);
+    my num $bh = 22.0;
+    for (my int $r = 0; $r < $rows; $r = $r + 1) {
+        my num $cr = 0.95; my num $cg = 0.35; my num $cb = 0.45;
+        if ($r == 1) { $cr = 0.98; $cg = 0.57; $cb = 0.24; }
+        elsif ($r == 2) { $cr = 0.98; $cg = 0.80; $cb = 0.15; }
+        elsif ($r == 3) { $cr = 0.20; $cg = 0.83; $cb = 0.60; }
+        elsif ($r == 4) { $cr = 0.22; $cg = 0.74; $cb = 0.97; }
+        for (my int $c = 0; $c < $cols; $c = $c + 1) {
+            push(@{$bricks}, {
+                "x" => $margin + $c * ($bw + $gap),
+                "y" => 64.0 + $r * ($bh + $gap),
+                "w" => $bw,
+                "h" => $bh,
+                "r" => $cr, "g" => $cg, "b" => $cb,
+                "alive" => 1
+            });
+        }
+    }
+}
+
+func main() int {
+    libui::init_or_die();
+
+    my int $W = 760;
+    my int $H = 540;
+    my int $win = libui::new_window("Strada Neon Breakout (libui)", $W, $H, 0);
+    my hash %g = (
+        "w" => 0.0 + $W, "h" => 0.0 + $H,
+        "pad_x" => (0.0 + $W) * 0.5 - 56.0, "pad_w" => 112.0,
+        "bx" => (0.0 + $W) * 0.5, "by" => (0.0 + $H) - 66.0,
+        "vx" => 4.2, "vy" => -4.8,
+        "score" => 0, "lives" => 3, "launched" => 0, "over" => 0,
+        "fs" => 0, "left" => 0, "right" => 0,
+        "bricks" => []
+    );
+    init_bricks($g{"bricks"}, $W);
+
+    my int $area = libui::new_area({
+        "draw" => func (int $a, int $ctx, num $aw, num $ah) void {
+            $g{"w"} = $aw;
+            $g{"h"} = $ah;
+            libui::draw_fill_rect($ctx, 0.0, 0.0, $aw, $ah, 0.05, 0.08, 0.14, 1.0);
+
+            my scalar $brs = $g{"bricks"};
+            for (my int $i = 0; $i < size($brs); $i = $i + 1) {
+                my scalar $b = $brs->[$i];
+                if ($b->{"alive"} == 0) { next; }
+                libui::draw_fill_rect($ctx, $b->{"x"}, $b->{"y"}, $b->{"w"}, $b->{"h"}, $b->{"r"}, $b->{"g"}, $b->{"b"}, 1.0);
+            }
+
+            libui::draw_fill_rect($ctx, $g{"pad_x"}, $ah - 38.0, $g{"pad_w"}, 14.0, 0.18, 0.83, 0.75, 1.0);
+            libui::draw_fill_circle($ctx, $g{"bx"}, $g{"by"}, 8.5, 0.97, 0.98, 0.99, 1.0);
+
+            libui::draw_text($ctx, "SCORE: " . $g{"score"} . "   LIVES: " . $g{"lives"},
+                             20.0, 14.0, 320.0, "", 16.0, 0.92, 0.95, 0.98, 1.0, libui::TEXT_ALIGN_LEFT());
+            libui::draw_text($ctx, "Mouse/Arrows: Move  |  Space/Click: Launch  |  F: Fullscreen",
+                             $aw - 420.0, 16.0, 400.0, "", 12.0, 0.58, 0.64, 0.72, 1.0, libui::TEXT_ALIGN_RIGHT());
+
+            if ($g{"launched"} == 0 && $g{"over"} == 0) {
+                libui::draw_text($ctx, "Click or Press SPACE to Launch", $aw * 0.5 - 150.0, $ah * 0.58, 300.0, "",
+                                 16.0, 0.38, 0.65, 0.98, 1.0, libui::TEXT_ALIGN_CENTER());
+            }
+            if ($g{"over"} != 0) {
+                my str $msg = int($g{"lives"}) > 0 ? "YOU WIN! Press SPACE to Play Again" : "GAME OVER — Press SPACE to Retry";
+                libui::draw_text($ctx, $msg, $aw * 0.5 - 190.0, $ah * 0.52, 380.0, "",
+                                 20.0, 0.98, 0.45, 0.45, 1.0, libui::TEXT_ALIGN_CENTER());
+            }
+        },
+        "mouse_event" => func (int $a, scalar $ev) void {
+            my num $nx = (0.0 + $ev->{"x"}) - ($g{"pad_w"} * 0.5);
+            my num $maxp = $g{"w"} - $g{"pad_w"};
+            if ($nx < 0.0) { $nx = 0.0; }
+            if ($nx > $maxp) { $nx = $maxp; }
+            $g{"pad_x"} = $nx;
+            if ($ev->{"down"} == 1) {
+                if ($g{"over"} != 0) {
+                    $g{"score"} = 0; $g{"lives"} = 3; $g{"over"} = 0; $g{"launched"} = 0;
+                    init_bricks($g{"bricks"}, int($g{"w"}));
+                } elsif ($g{"launched"} == 0) {
+                    $g{"launched"} = 1;
+                    $g{"vx"} = 4.2;
+                    $g{"vy"} = -4.8;
+                }
+            }
+        },
+        "key_event" => func (int $a, scalar $ke) int {
+            my int $ext = int($ke->{"ext_key"});
+            my str $k = lc("" . ($ke->{"key"} // ""));
+            my int $up = int($ke->{"up"});
+            if ($ext == 10 || $k eq "a") { $g{"left"} = $up ? 0 : 1; return 1; }
+            if ($ext == 11 || $k eq "d") { $g{"right"} = $up ? 0 : 1; return 1; }
+            if ($up == 0 && $k eq " ") {
+                if ($g{"over"} != 0) {
+                    $g{"score"} = 0; $g{"lives"} = 3; $g{"over"} = 0; $g{"launched"} = 0;
+                    init_bricks($g{"bricks"}, int($g{"w"}));
+                } elsif ($g{"launched"} == 0) {
+                    $g{"launched"} = 1;
+                    $g{"vx"} = 4.2;
+                    $g{"vy"} = -4.8;
+                }
+                return 1;
+            }
+            if ($up == 0 && $k eq "f") {
+                $g{"fs"} = $g{"fs"} ? 0 : 1;
+                libui::window_set_fullscreen($win, $g{"fs"});
+                return 1;
+            }
+            return 0;
+        }
+    });
+
+    libui::window_set_child($win, $area);
+    libui::window_on_closing($win, func (int $w) int {
+        libui::quit();
+        return 1;
+    });
+
+    libui::timer(16, func () int {
+        my num $aw = $g{"w"};
+        my num $ah = $g{"h"};
+        if ($g{"left"} != 0) { $g{"pad_x"} = $g{"pad_x"} - 8.5; }
+        if ($g{"right"} != 0) { $g{"pad_x"} = $g{"pad_x"} + 8.5; }
+        if ($g{"pad_x"} < 0.0) { $g{"pad_x"} = 0.0; }
+        if ($g{"pad_x"} > $aw - $g{"pad_w"}) { $g{"pad_x"} = $aw - $g{"pad_w"}; }
+
+        if ($g{"over"} == 0) {
+            if ($g{"launched"} == 0) {
+                $g{"bx"} = $g{"pad_x"} + $g{"pad_w"} * 0.5;
+                $g{"by"} = $ah - 48.0;
+            } else {
+                $g{"bx"} = $g{"bx"} + $g{"vx"};
+                $g{"by"} = $g{"by"} + $g{"vy"};
+                if ($g{"bx"} < 9.0) { $g{"bx"} = 9.0; $g{"vx"} = math::abs($g{"vx"}); }
+                if ($g{"bx"} > $aw - 9.0) { $g{"bx"} = $aw - 9.0; $g{"vx"} = -math::abs($g{"vx"}); }
+                if ($g{"by"} < 9.0) { $g{"by"} = 9.0; $g{"vy"} = math::abs($g{"vy"}); }
+
+                if ($g{"vy"} > 0.0 && $g{"by"} >= $ah - 46.0 && $g{"by"} <= $ah - 28.0 &&
+                    $g{"bx"} >= $g{"pad_x"} - 6.0 && $g{"bx"} <= $g{"pad_x"} + $g{"pad_w"} + 6.0) {
+                    my num $rel = (($g{"bx"} - ($g{"pad_x"} + $g{"pad_w"} * 0.5)) / ($g{"pad_w"} * 0.5));
+                    $g{"vx"} = $rel * 6.0;
+                    $g{"vy"} = -math::abs($g{"vy"});
+                }
+
+                my scalar $brs = $g{"bricks"};
+                my int $alive_cnt = 0;
+                for (my int $i = 0; $i < size($brs); $i = $i + 1) {
+                    my scalar $b = $brs->[$i];
+                    if ($b->{"alive"} == 0) { next; }
+                    $alive_cnt = $alive_cnt + 1;
+                    if ($g{"bx"} + 8.0 >= $b->{"x"} && $g{"bx"} - 8.0 <= $b->{"x"} + $b->{"w"} &&
+                        $g{"by"} + 8.0 >= $b->{"y"} && $g{"by"} - 8.0 <= $b->{"y"} + $b->{"h"}) {
+                        $b->{"alive"} = 0;
+                        $g{"vy"} = -$g{"vy"};
+                        $g{"score"} = int($g{"score"}) + 50;
+                        $alive_cnt = $alive_cnt - 1;
+                        break;
+                    }
+                }
+                if ($alive_cnt == 0) { $g{"over"} = 1; }
+                if ($g{"by"} > $ah + 12.0) {
+                    $g{"lives"} = int($g{"lives"}) - 1;
+                    $g{"launched"} = 0;
+                    if (int($g{"lives"}) <= 0) { $g{"over"} = 1; }
+                }
+            }
+        }
+        libui::area_queue_redraw_all($area);
+        return 1;
+    });
+
+    libui::control_show($win);
+    libui::run();
+    libui::uninit();
+    return 0;
+}

@@ -1,0 +1,54 @@
+use lib ".";
+use lib "..";
+use raylib;
+
+func main() int {
+    my int $passed = 0;
+    my int $failed = 0;
+    my scalar $ok = func (int $cond, str $msg) void {
+        if ($cond) {
+            $passed = $passed + 1;
+            say("ok " . ($passed + $failed) . " - " . $msg);
+        } else {
+            $failed = $failed + 1;
+            say("not ok " . ($passed + $failed) . " - " . $msg);
+        }
+    };
+
+    $ok->(raylib::KEY_SPACE() == 32 && raylib::KEY_ESCAPE() == 256, "raylib key constants match");
+    $ok->(raylib::check_collision_recs(0.0, 0.0, 20.0, 20.0, 10.0, 10.0, 20.0, 20.0) == 1 &&
+          raylib::check_collision_recs(0.0, 0.0, 10.0, 10.0, 50.0, 50.0, 10.0, 10.0) == 0,
+          "check_collision_recs detects overlap and separation");
+    $ok->(raylib::check_collision_circles(0.0, 0.0, 10.0, 15.0, 0.0, 10.0) == 1 &&
+          raylib::check_collision_circle_rec(10.0, 10.0, 8.0, 12.0, 12.0, 20.0, 20.0) == 1,
+          "check_collision_circles and check_collision_circle_rec work");
+
+    raylib::set_trace_log_level(raylib::LOG_ERROR());
+    raylib::set_target_fps(60);
+    raylib::init_window(320, 200, "Strada raylib Test");
+    $ok->(raylib::get_screen_width() == 320 && raylib::get_screen_height() == 200, "init_window sets dimensions");
+
+    my int $tw = raylib::measure_text("Strada", 20);
+    raylib::begin_drawing();
+    raylib::clear_background(15, 23, 42, 255);
+    raylib::draw_rectangle(10, 10, 80, 40, 56, 189, 248, 255);
+    raylib::draw_circle(160, 100, 24.0, 244, 114, 182, 255);
+    raylib::draw_text("Strada", 20, 20, 20, 255, 255, 255, 255);
+    raylib::begin_mode_3d(4.0, 4.0, 4.0, 0.0, 0.0, 0.0, 45.0);
+    raylib::draw_grid(6, 1.0);
+    raylib::draw_cube(0.0, 0.5, 0.0, 1.0, 1.0, 1.0, 45, 212, 191, 255);
+    raylib::end_mode_3d();
+    raylib::end_drawing();
+    $ok->($tw > 0 && raylib::is_window_fullscreen() == 0, "2D + 3D frame draw and measure_text succeeded");
+
+    raylib::close_window();
+    $ok->(1, "close_window exited cleanly");
+
+    say("1.." . ($passed + $failed));
+    if ($failed > 0) {
+        say("FAILED: " . $failed . " test(s)");
+        return 1;
+    }
+    say("All " . $passed . " raylib tests passed!");
+    return 0;
+}

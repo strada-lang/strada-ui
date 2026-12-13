@@ -1,0 +1,58 @@
+use lib ".";
+use lib "..";
+use raylib;
+
+func main() int {
+    raylib::set_config_flags(raylib::FLAG_VSYNC_HINT() + raylib::FLAG_MSAA_4X_HINT());
+    raylib::init_window(860, 580, "Strada + raylib 3D Demo");
+    raylib::set_target_fps(60);
+
+    my num $yaw = 0.65;
+    my num $pitch = 0.50;
+    my num $dist = 9.0;
+
+    while (!raylib::window_should_close()) {
+        my num $dt = raylib::get_frame_time();
+        if (raylib::is_key_pressed(raylib::KEY_F()) || raylib::is_key_pressed(raylib::KEY_F11())) {
+            raylib::toggle_fullscreen();
+        }
+        if (raylib::is_key_down(raylib::KEY_LEFT()) || raylib::is_key_down(raylib::KEY_A())) { $yaw = $yaw - 1.8 * $dt; }
+        if (raylib::is_key_down(raylib::KEY_RIGHT()) || raylib::is_key_down(raylib::KEY_D())) { $yaw = $yaw + 1.8 * $dt; }
+        if (raylib::is_key_down(raylib::KEY_UP()) || raylib::is_key_down(raylib::KEY_W())) { $pitch = $pitch + 1.2 * $dt; }
+        if (raylib::is_key_down(raylib::KEY_DOWN()) || raylib::is_key_down(raylib::KEY_S())) { $pitch = $pitch - 1.2 * $dt; }
+        if ($pitch < 0.12) { $pitch = 0.12; }
+        if ($pitch > 1.45) { $pitch = 1.45; }
+
+        my num $wheel = raylib::get_mouse_wheel_move();
+        if ($wheel != 0.0) { $dist = $dist - $wheel * 0.7; }
+        if ($dist < 3.5) { $dist = 3.5; }
+        if ($dist > 20.0) { $dist = 20.0; }
+
+        my num $t = raylib::get_time();
+        my num $cx = math::cos($yaw) * math::cos($pitch) * $dist;
+        my num $cy = math::sin($pitch) * $dist;
+        my num $cz = math::sin($yaw) * math::cos($pitch) * $dist;
+
+        raylib::begin_drawing();
+        raylib::clear_background(15, 23, 42, 255);
+        raylib::begin_mode_3d($cx, $cy, $cz, 0.0, 0.8, 0.0, 48.0);
+
+        raylib::draw_grid(16, 1.0);
+        raylib::draw_cube(0.0, 1.0 + math::sin($t * 2.0) * 0.25, 0.0, 1.8, 1.8, 1.8, 45, 212, 191, 255);
+        raylib::draw_cube_wires(0.0, 1.0 + math::sin($t * 2.0) * 0.25, 0.0, 1.84, 1.84, 1.84, 224, 242, 254, 255);
+
+        my num $ox = math::cos($t * 1.4) * 3.2;
+        my num $oz = math::sin($t * 1.4) * 3.2;
+        raylib::draw_sphere($ox, 0.9, $oz, 0.65, 244, 114, 182, 255);
+        raylib::draw_cylinder(-$ox, 0.9, -$oz, 0.45, 0.45, 1.4, 16, 250, 204, 21, 255);
+
+        raylib::end_mode_3d();
+
+        raylib::draw_fps(16, 14);
+        raylib::draw_text("Strada 3D Camera (WASD/Arrows: Orbit | Wheel: Zoom | F: Fullscreen)", 16, raylib::get_screen_height() - 28, 16, 203, 213, 225, 255);
+        raylib::end_drawing();
+    }
+
+    raylib::close_window();
+    return 0;
+}

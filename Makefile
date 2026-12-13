@@ -1,8 +1,8 @@
 # Top-level Makefile for strada-ui
 
-.PHONY: all libui gtk4 webview mobile stradagui test test-libui test-gtk4 test-webview test-mobile test-stradagui clean
+.PHONY: all libui gtk4 webview mobile stradagui raylib test test-libui test-gtk4 test-webview test-mobile test-stradagui test-raylib clean
 
-all: libui gtk4 webview mobile stradagui
+all: libui gtk4 webview mobile stradagui raylib
 
 libui:
 	$(MAKE) -C libui all
@@ -19,7 +19,10 @@ mobile:
 stradagui: libui gtk4
 	$(MAKE) -C stradagui all
 
-test: test-libui test-gtk4 test-webview test-mobile test-stradagui
+raylib:
+	$(MAKE) -C raylib all
+
+test: test-libui test-gtk4 test-webview test-mobile test-stradagui test-raylib
 
 test-libui:
 	$(MAKE) -C libui test
@@ -36,9 +39,13 @@ test-mobile:
 test-stradagui:
 	$(MAKE) -C stradagui test
 
+test-raylib:
+	$(MAKE) -C raylib test
+
 clean:
 	$(MAKE) -C libui clean
 	$(MAKE) -C gtk4 clean
 	$(MAKE) -C webview clean
 	$(MAKE) -C mobile clean
 	$(MAKE) -C stradagui clean
+	$(MAKE) -C raylib clean

@@ -31,7 +31,7 @@ else
     EXE_EXT       =
 endif
 
-EXAMPLES = examples/hello$(EXE_EXT) examples/gallery$(EXE_EXT) examples/drawing$(EXE_EXT)
+EXAMPLES = examples/hello$(EXE_EXT) examples/gallery$(EXE_EXT) examples/drawing$(EXE_EXT) examples/breakout$(EXE_EXT)
 TESTS    = t/test_libui$(EXE_EXT)
 
 .PHONY: all deps lib examples tests test clean distclean flags
@@ -64,6 +64,9 @@ examples/gallery$(EXE_EXT): examples/gallery.strada libui.o $(LIBUI_A)
 	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
 
 examples/drawing$(EXE_EXT): examples/drawing.strada libui.o $(LIBUI_A)
+	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
+
+examples/breakout$(EXE_EXT): examples/breakout.strada libui.o $(LIBUI_A)
 	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
 
 tests: $(TESTS)

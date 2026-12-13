@@ -1,0 +1,699 @@
+=head1 NAME
+
+raylib - Native 2D/3D hardware-accelerated game engine bindings for Strada
+
+=head1 SYNOPSIS
+
+    use raylib;
+
+    func main() int {
+        raylib::set_target_fps(60);
+        raylib::init_window(800, 600, "Strada + raylib");
+
+        while (!raylib::window_should_close()) {
+            raylib::begin_drawing();
+            raylib::clear_background(15, 23, 42, 255);
+            raylib::draw_text("Hello Strada Game!", 24, 24, 28, 56, 189, 248, 255);
+            raylib::end_drawing();
+        }
+        raylib::close_window();
+        return 0;
+    }
+
+=cut
+
+package raylib;
+version "1.0.0";
+
+__C__ {
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <math.h>
+#include <raylib.h>
+
+#define SRL_MAX_TEXTURES 512
+#define SRL_MAX_SOUNDS   256
+
+typedef struct {
+    int used;
+    Texture2D tex;
+} StradaRayTexSlot;
+
+typedef struct {
+    int used;
+    Sound snd;
+} StradaRaySndSlot;
+
+static StradaRayTexSlot srl_textures[SRL_MAX_TEXTURES];
+static StradaRaySndSlot srl_sounds[SRL_MAX_SOUNDS];
+
+static int srl_alloc_tex(Texture2D t) {
+    if (t.id == 0) return 0;
+    for (int i = 1; i < SRL_MAX_TEXTURES; i++) {
+        if (!srl_textures[i].used) {
+            srl_textures[i].used = 1;
+            srl_textures[i].tex = t;
+            return i;
+        }
+    }
+    return 0;
+}
+
+static Texture2D *srl_get_tex(int h) {
+    if (h <= 0 || h >= SRL_MAX_TEXTURES || !srl_textures[h].used) return NULL;
+    return &srl_textures[h].tex;
+}
+
+static int srl_alloc_snd(Sound s) {
+    if (s.stream.buffer == NULL && s.frameCount == 0) return 0;
+    for (int i = 1; i < SRL_MAX_SOUNDS; i++) {
+        if (!srl_sounds[i].used) {
+            srl_sounds[i].used = 1;
+            srl_sounds[i].snd = s;
+            return i;
+        }
+    }
+    return 0;
+}
+
+static Sound *srl_get_snd(int h) {
+    if (h <= 0 || h >= SRL_MAX_SOUNDS || !srl_sounds[h].used) return NULL;
+    return &srl_sounds[h].snd;
+}
+
+static void srl_free_all_textures(void) {
+    for (int i = 1; i < SRL_MAX_TEXTURES; i++) {
+        if (srl_textures[i].used) {
+            UnloadTexture(srl_textures[i].tex);
+            srl_textures[i].used = 0;
+        }
+    }
+}
+
+static void srl_free_all_sounds(void) {
+    for (int i = 1; i < SRL_MAX_SOUNDS; i++) {
+        if (srl_sounds[i].used) {
+            UnloadSound(srl_sounds[i].snd);
+            srl_sounds[i].used = 0;
+        }
+    }
+}
+
+static unsigned char srl_clamp_u8(int v) {
+    if (v < 0) return 0;
+    if (v > 255) return 255;
+    return (unsigned char)v;
+}
+
+static Color srl_col(StradaValue *r, StradaValue *g, StradaValue *b, StradaValue *a) {
+    Color c;
+    c.r = srl_clamp_u8((int)strada_to_int(r));
+    c.g = srl_clamp_u8((int)strada_to_int(g));
+    c.b = srl_clamp_u8((int)strada_to_int(b));
+    c.a = srl_clamp_u8((int)strada_to_int(a));
+    return c;
+}
+}
+
+# Constants: Keys, Mouse Buttons, Window Flags & Log Levels
+func KEY_SPACE() int  { return 32; }
+func KEY_APOSTROPHE() int { return 39; }
+func KEY_COMMA() int  { return 44; }
+func KEY_MINUS() int  { return 45; }
+func KEY_PERIOD() int { return 46; }
+func KEY_0() int { return 48; }
+func KEY_1() int { return 49; }
+func KEY_2() int { return 50; }
+func KEY_3() int { return 51; }
+func KEY_A() int { return 65; }
+func KEY_D() int { return 68; }
+func KEY_F() int { return 70; }
+func KEY_M() int { return 77; }
+func KEY_P() int { return 80; }
+func KEY_Q() int { return 81; }
+func KEY_R() int { return 82; }
+func KEY_S() int { return 83; }
+func KEY_W() int { return 87; }
+func KEY_ESCAPE() int { return 256; }
+func KEY_ENTER() int  { return 257; }
+func KEY_TAB() int    { return 258; }
+func KEY_RIGHT() int  { return 262; }
+func KEY_LEFT() int   { return 263; }
+func KEY_DOWN() int   { return 264; }
+func KEY_UP() int     { return 265; }
+func KEY_F11() int    { return 300; }
+
+func MOUSE_LEFT() int   { return 0; }
+func MOUSE_RIGHT() int  { return 1; }
+func MOUSE_MIDDLE() int { return 2; }
+
+func FLAG_VSYNC_HINT() int       { return 64; }
+func FLAG_FULLSCREEN_MODE() int  { return 2; }
+func FLAG_WINDOW_RESIZABLE() int { return 4; }
+func FLAG_MSAA_4X_HINT() int     { return 32; }
+
+func LOG_WARNING() int { return 4; }
+func LOG_ERROR() int   { return 5; }
+func LOG_NONE() int    { return 7; }
+
+# Core Window & Timing
+func set_trace_log_level(int $lvl) void {
+    __C__ { SetTraceLogLevel((int)strada_to_int(lvl)); }
+}
+
+func set_config_flags(int $flags) void {
+    __C__ { SetConfigFlags((unsigned int)strada_to_int(flags)); }
+}
+
+func init_window(int $width, int $height, str $title) void {
+    __C__ {
+        char *t = strada_to_str(title);
+        InitWindow((int)strada_to_int(width), (int)strada_to_int(height), t ? t : "Strada Game");
+        free(t);
+    }
+}
+
+func close_window() void {
+    __C__ {
+        srl_free_all_textures();
+        CloseWindow();
+    }
+}
+
+func window_should_close() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(WindowShouldClose() ? 1 : 0); }
+    return $ret;
+}
+
+func set_target_fps(int $fps) void {
+    __C__ { SetTargetFPS((int)strada_to_int(fps)); }
+}
+
+func get_frame_time() num {
+    my num $ret = 0.0;
+    __C__ { ret = strada_new_num((double)GetFrameTime()); }
+    return $ret;
+}
+
+func get_time() num {
+    my num $ret = 0.0;
+    __C__ { ret = strada_new_num(GetTime()); }
+    return $ret;
+}
+
+func get_fps() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(GetFPS()); }
+    return $ret;
+}
+
+func get_screen_width() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(GetScreenWidth()); }
+    return $ret;
+}
+
+func get_screen_height() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(GetScreenHeight()); }
+    return $ret;
+}
+
+func toggle_fullscreen() void {
+    __C__ { ToggleFullscreen(); }
+}
+
+func is_window_fullscreen() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(IsWindowFullscreen() ? 1 : 0); }
+    return $ret;
+}
+
+# Frame & 2D Drawing
+func begin_drawing() void {
+    __C__ { BeginDrawing(); }
+}
+
+func end_drawing() void {
+    __C__ { EndDrawing(); }
+}
+
+func clear_background(int $r, int $g, int $b, int $a) void {
+    __C__ { ClearBackground(srl_col(r, g, b, a)); }
+}
+
+func draw_pixel(int $x, int $y, int $r, int $g, int $b, int $a) void {
+    __C__ { DrawPixel((int)strada_to_int(x), (int)strada_to_int(y), srl_col(r, g, b, a)); }
+}
+
+func draw_line(int $x1, int $y1, int $x2, int $y2, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        DrawLine((int)strada_to_int(x1), (int)strada_to_int(y1),
+                 (int)strada_to_int(x2), (int)strada_to_int(y2), srl_col(r, g, b, a));
+    }
+}
+
+func draw_line_ex(num $x1, num $y1, num $x2, num $y2, num $thick, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Vector2 p1 = { (float)strada_to_num(x1), (float)strada_to_num(y1) };
+        Vector2 p2 = { (float)strada_to_num(x2), (float)strada_to_num(y2) };
+        DrawLineEx(p1, p2, (float)strada_to_num(thick), srl_col(r, g, b, a));
+    }
+}
+
+func draw_circle(int $cx, int $cy, num $radius, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        DrawCircle((int)strada_to_int(cx), (int)strada_to_int(cy),
+                   (float)strada_to_num(radius), srl_col(r, g, b, a));
+    }
+}
+
+func draw_circle_lines(int $cx, int $cy, num $radius, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        DrawCircleLines((int)strada_to_int(cx), (int)strada_to_int(cy),
+                        (float)strada_to_num(radius), srl_col(r, g, b, a));
+    }
+}
+
+func draw_ring(num $cx, num $cy, num $inner_r, num $outer_r, num $start_deg, num $end_deg, int $segs, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Vector2 c = { (float)strada_to_num(cx), (float)strada_to_num(cy) };
+        DrawRing(c, (float)strada_to_num(inner_r), (float)strada_to_num(outer_r),
+                 (float)strada_to_num(start_deg), (float)strada_to_num(end_deg),
+                 (int)strada_to_int(segs), srl_col(r, g, b, a));
+    }
+}
+
+func draw_rectangle(int $x, int $y, int $w, int $h, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        DrawRectangle((int)strada_to_int(x), (int)strada_to_int(y),
+                      (int)strada_to_int(w), (int)strada_to_int(h), srl_col(r, g, b, a));
+    }
+}
+
+func draw_rectangle_lines(int $x, int $y, int $w, int $h, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        DrawRectangleLines((int)strada_to_int(x), (int)strada_to_int(y),
+                           (int)strada_to_int(w), (int)strada_to_int(h), srl_col(r, g, b, a));
+    }
+}
+
+func draw_rectangle_rounded(num $x, num $y, num $w, num $h, num $roundness, int $segs, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Rectangle rec = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(w), (float)strada_to_num(h) };
+        DrawRectangleRounded(rec, (float)strada_to_num(roundness), (int)strada_to_int(segs), srl_col(r, g, b, a));
+    }
+}
+
+func draw_rectangle_pro(num $x, num $y, num $w, num $h, num $ox, num $oy, num $rot, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Rectangle rec = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(w), (float)strada_to_num(h) };
+        Vector2 orig = { (float)strada_to_num(ox), (float)strada_to_num(oy) };
+        DrawRectanglePro(rec, orig, (float)strada_to_num(rot), srl_col(r, g, b, a));
+    }
+}
+
+func draw_triangle(num $x1, num $y1, num $x2, num $y2, num $x3, num $y3, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Vector2 v1 = { (float)strada_to_num(x1), (float)strada_to_num(y1) };
+        Vector2 v2 = { (float)strada_to_num(x2), (float)strada_to_num(y2) };
+        Vector2 v3 = { (float)strada_to_num(x3), (float)strada_to_num(y3) };
+        DrawTriangle(v1, v2, v3, srl_col(r, g, b, a));
+    }
+}
+
+func draw_poly(num $cx, num $cy, int $sides, num $radius, num $rot, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Vector2 c = { (float)strada_to_num(cx), (float)strada_to_num(cy) };
+        DrawPoly(c, (int)strada_to_int(sides), (float)strada_to_num(radius), (float)strada_to_num(rot), srl_col(r, g, b, a));
+    }
+}
+
+func draw_text(str $text, int $x, int $y, int $font_size, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        char *t = strada_to_str(text);
+        DrawText(t ? t : "", (int)strada_to_int(x), (int)strada_to_int(y),
+                 (int)strada_to_int(font_size), srl_col(r, g, b, a));
+        free(t);
+    }
+}
+
+func measure_text(str $text, int $font_size) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(text);
+        ret = strada_new_int(MeasureText(t ? t : "", (int)strada_to_int(font_size)));
+        free(t);
+    }
+    return $ret;
+}
+
+func draw_fps(int $x, int $y) void {
+    __C__ { DrawFPS((int)strada_to_int(x), (int)strada_to_int(y)); }
+}
+
+# 2D & 3D Camera Modes
+func begin_mode_2d(num $ox, num $oy, num $tx, num $ty, num $rot, num $zoom) void {
+    __C__ {
+        Camera2D cam;
+        cam.offset.x = (float)strada_to_num(ox);
+        cam.offset.y = (float)strada_to_num(oy);
+        cam.target.x = (float)strada_to_num(tx);
+        cam.target.y = (float)strada_to_num(ty);
+        cam.rotation = (float)strada_to_num(rot);
+        double z = strada_to_num(zoom);
+        cam.zoom = (z > 0.001) ? (float)z : 1.0f;
+        BeginMode2D(cam);
+    }
+}
+
+func end_mode_2d() void {
+    __C__ { EndMode2D(); }
+}
+
+func begin_mode_3d(num $px, num $py, num $pz, num $tx, num $ty, num $tz, num $fovy) void {
+    __C__ {
+        Camera3D cam;
+        cam.position.x = (float)strada_to_num(px);
+        cam.position.y = (float)strada_to_num(py);
+        cam.position.z = (float)strada_to_num(pz);
+        cam.target.x = (float)strada_to_num(tx);
+        cam.target.y = (float)strada_to_num(ty);
+        cam.target.z = (float)strada_to_num(tz);
+        cam.up.x = 0.0f; cam.up.y = 1.0f; cam.up.z = 0.0f;
+        double f = strada_to_num(fovy);
+        cam.fovy = (f > 1.0) ? (float)f : 45.0f;
+        cam.projection = CAMERA_PERSPECTIVE;
+        BeginMode3D(cam);
+    }
+}
+
+func end_mode_3d() void {
+    __C__ { EndMode3D(); }
+}
+
+func draw_cube(num $x, num $y, num $z, num $w, num $h, num $len, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Vector3 pos = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(z) };
+        DrawCube(pos, (float)strada_to_num(w), (float)strada_to_num(h), (float)strada_to_num(len), srl_col(r, g, b, a));
+    }
+}
+
+func draw_cube_wires(num $x, num $y, num $z, num $w, num $h, num $len, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Vector3 pos = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(z) };
+        DrawCubeWires(pos, (float)strada_to_num(w), (float)strada_to_num(h), (float)strada_to_num(len), srl_col(r, g, b, a));
+    }
+}
+
+func draw_sphere(num $x, num $y, num $z, num $radius, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Vector3 pos = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(z) };
+        DrawSphere(pos, (float)strada_to_num(radius), srl_col(r, g, b, a));
+    }
+}
+
+func draw_sphere_wires(num $x, num $y, num $z, num $radius, int $rings, int $slices, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Vector3 pos = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(z) };
+        DrawSphereWires(pos, (float)strada_to_num(radius), (int)strada_to_int(rings), (int)strada_to_int(slices), srl_col(r, g, b, a));
+    }
+}
+
+func draw_cylinder(num $x, num $y, num $z, num $rtop, num $rbot, num $h, int $sides, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Vector3 pos = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(z) };
+        DrawCylinder(pos, (float)strada_to_num(rtop), (float)strada_to_num(rbot), (float)strada_to_num(h), (int)strada_to_int(sides), srl_col(r, g, b, a));
+    }
+}
+
+func draw_plane(num $x, num $y, num $z, num $w, num $len, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Vector3 pos = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(z) };
+        Vector2 sz = { (float)strada_to_num(w), (float)strada_to_num(len) };
+        DrawPlane(pos, sz, srl_col(r, g, b, a));
+    }
+}
+
+func draw_grid(int $slices, num $spacing) void {
+    __C__ { DrawGrid((int)strada_to_int(slices), (float)strada_to_num(spacing)); }
+}
+
+# Textures
+func load_texture(str $path) int {
+    my int $ret = 0;
+    __C__ {
+        char *p = strada_to_str(path);
+        Texture2D tex = LoadTexture(p ? p : "");
+        free(p);
+        ret = strada_new_int(srl_alloc_tex(tex));
+    }
+    return $ret;
+}
+
+func unload_texture(int $h) void {
+    __C__ {
+        int id = (int)strada_to_int(h);
+        Texture2D *t = srl_get_tex(id);
+        if (t) {
+            UnloadTexture(*t);
+            srl_textures[id].used = 0;
+        }
+    }
+}
+
+func texture_width(int $h) int {
+    my int $ret = 0;
+    __C__ {
+        Texture2D *t = srl_get_tex((int)strada_to_int(h));
+        if (t) ret = strada_new_int(t->width);
+    }
+    return $ret;
+}
+
+func texture_height(int $h) int {
+    my int $ret = 0;
+    __C__ {
+        Texture2D *t = srl_get_tex((int)strada_to_int(h));
+        if (t) ret = strada_new_int(t->height);
+    }
+    return $ret;
+}
+
+func draw_texture(int $h, int $x, int $y, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Texture2D *t = srl_get_tex((int)strada_to_int(h));
+        if (t) DrawTexture(*t, (int)strada_to_int(x), (int)strada_to_int(y), srl_col(r, g, b, a));
+    }
+}
+
+func draw_texture_pro(int $h, num $sx, num $sy, num $sw, num $sh, num $dx, num $dy, num $dw, num $dh, num $ox, num $oy, num $rot, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Texture2D *t = srl_get_tex((int)strada_to_int(h));
+        if (t) {
+            Rectangle sr = { (float)strada_to_num(sx), (float)strada_to_num(sy), (float)strada_to_num(sw), (float)strada_to_num(sh) };
+            Rectangle dr = { (float)strada_to_num(dx), (float)strada_to_num(dy), (float)strada_to_num(dw), (float)strada_to_num(dh) };
+            Vector2 orig = { (float)strada_to_num(ox), (float)strada_to_num(oy) };
+            DrawTexturePro(*t, sr, dr, orig, (float)strada_to_num(rot), srl_col(r, g, b, a));
+        }
+    }
+}
+
+# Input (Keyboard, Mouse, Gamepad)
+func is_key_down(int $key) int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(IsKeyDown((int)strada_to_int(key)) ? 1 : 0); }
+    return $ret;
+}
+
+func is_key_pressed(int $key) int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(IsKeyPressed((int)strada_to_int(key)) ? 1 : 0); }
+    return $ret;
+}
+
+func is_key_released(int $key) int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(IsKeyReleased((int)strada_to_int(key)) ? 1 : 0); }
+    return $ret;
+}
+
+func get_key_pressed() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(GetKeyPressed()); }
+    return $ret;
+}
+
+func is_mouse_button_down(int $btn) int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(IsMouseButtonDown((int)strada_to_int(btn)) ? 1 : 0); }
+    return $ret;
+}
+
+func is_mouse_button_pressed(int $btn) int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(IsMouseButtonPressed((int)strada_to_int(btn)) ? 1 : 0); }
+    return $ret;
+}
+
+func get_mouse_x() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(GetMouseX()); }
+    return $ret;
+}
+
+func get_mouse_y() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(GetMouseY()); }
+    return $ret;
+}
+
+func get_mouse_wheel_move() num {
+    my num $ret = 0.0;
+    __C__ { ret = strada_new_num((double)GetMouseWheelMove()); }
+    return $ret;
+}
+
+func is_gamepad_available(int $pad) int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(IsGamepadAvailable((int)strada_to_int(pad)) ? 1 : 0); }
+    return $ret;
+}
+
+func is_gamepad_button_down(int $pad, int $btn) int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(IsGamepadButtonDown((int)strada_to_int(pad), (int)strada_to_int(btn)) ? 1 : 0); }
+    return $ret;
+}
+
+func get_gamepad_axis_movement(int $pad, int $axis) num {
+    my num $ret = 0.0;
+    __C__ { ret = strada_new_num((double)GetGamepadAxisMovement((int)strada_to_int(pad), (int)strada_to_int(axis))); }
+    return $ret;
+}
+
+# Audio & Procedural Retro SFX
+func init_audio_device() void {
+    __C__ { InitAudioDevice(); }
+}
+
+func close_audio_device() void {
+    __C__ {
+        srl_free_all_sounds();
+        CloseAudioDevice();
+    }
+}
+
+func is_audio_device_ready() int {
+    my int $ret = 0;
+    __C__ { ret = strada_new_int(IsAudioDeviceReady() ? 1 : 0); }
+    return $ret;
+}
+
+func load_sound(str $path) int {
+    my int $ret = 0;
+    __C__ {
+        char *p = strada_to_str(path);
+        Sound s = LoadSound(p ? p : "");
+        free(p);
+        ret = strada_new_int(srl_alloc_snd(s));
+    }
+    return $ret;
+}
+
+func gen_beep_sound(num $freq, num $seconds, num $volume) int {
+    my int $ret = 0;
+    __C__ {
+        double f = strada_to_num(freq);
+        double secs = strada_to_num(seconds);
+        double vol = strada_to_num(volume);
+        if (f < 40.0) f = 440.0;
+        if (secs < 0.02) secs = 0.08;
+        if (secs > 2.0) secs = 2.0;
+        if (vol < 0.0) vol = 0.0;
+        if (vol > 1.0) vol = 1.0;
+        unsigned int rate = 44100;
+        unsigned int frames = (unsigned int)(rate * secs);
+        int16_t *pcm = (int16_t *)malloc((size_t)frames * sizeof(int16_t));
+        if (pcm) {
+            for (unsigned int i = 0; i < frames; i++) {
+                double t = (double)i / (double)rate;
+                double env = 1.0 - ((double)i / (double)frames);
+                double sample = sin(2.0 * 3.14159265358979323846 * f * t) * env * vol * 28000.0;
+                pcm[i] = (int16_t)sample;
+            }
+            Wave wv;
+            wv.frameCount = frames;
+            wv.sampleRate = rate;
+            wv.sampleSize = 16;
+            wv.channels = 1;
+            wv.data = pcm;
+            Sound s = LoadSoundFromWave(wv);
+            free(pcm);
+            ret = strada_new_int(srl_alloc_snd(s));
+        }
+    }
+    return $ret;
+}
+
+func play_sound(int $h) void {
+    __C__ {
+        Sound *s = srl_get_snd((int)strada_to_int(h));
+        if (s) PlaySound(*s);
+    }
+}
+
+func stop_sound(int $h) void {
+    __C__ {
+        Sound *s = srl_get_snd((int)strada_to_int(h));
+        if (s) StopSound(*s);
+    }
+}
+
+func unload_sound(int $h) void {
+    __C__ {
+        int id = (int)strada_to_int(h);
+        Sound *s = srl_get_snd(id);
+        if (s) {
+            UnloadSound(*s);
+            srl_sounds[id].used = 0;
+        }
+    }
+}
+
+func set_master_volume(num $vol) void {
+    __C__ { SetMasterVolume((float)strada_to_num(vol)); }
+}
+
+# Collision Detection
+func check_collision_recs(num $x1, num $y1, num $w1, num $h1, num $x2, num $y2, num $w2, num $h2) int {
+    my int $ret = 0;
+    __C__ {
+        Rectangle r1 = { (float)strada_to_num(x1), (float)strada_to_num(y1), (float)strada_to_num(w1), (float)strada_to_num(h1) };
+        Rectangle r2 = { (float)strada_to_num(x2), (float)strada_to_num(y2), (float)strada_to_num(w2), (float)strada_to_num(h2) };
+        ret = strada_new_int(CheckCollisionRecs(r1, r2) ? 1 : 0);
+    }
+    return $ret;
+}
+
+func check_collision_circles(num $x1, num $y1, num $r1, num $x2, num $y2, num $r2) int {
+    my int $ret = 0;
+    __C__ {
+        Vector2 c1 = { (float)strada_to_num(x1), (float)strada_to_num(y1) };
+        Vector2 c2 = { (float)strada_to_num(x2), (float)strada_to_num(y2) };
+        ret = strada_new_int(CheckCollisionCircles(c1, (float)strada_to_num(r1), c2, (float)strada_to_num(r2)) ? 1 : 0);
+    }
+    return $ret;
+}
+
+func check_collision_circle_rec(num $cx, num $cy, num $cr, num $rx, num $ry, num $rw, num $rh) int {
+    my int $ret = 0;
+    __C__ {
+        Vector2 c = { (float)strada_to_num(cx), (float)strada_to_num(cy) };
+        Rectangle r = { (float)strada_to_num(rx), (float)strada_to_num(ry), (float)strada_to_num(rw), (float)strada_to_num(rh) };
+        ret = strada_new_int(CheckCollisionCircleRec(c, (float)strada_to_num(cr), r) ? 1 : 0);
+    }
+    return $ret;
+}

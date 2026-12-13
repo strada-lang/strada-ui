@@ -18,6 +18,7 @@ webview/t/*.c
 libui/examples/hello
 libui/examples/gallery
 libui/examples/drawing
+libui/examples/breakout
 libui/t/test_libui
 
 gtk4/examples/hello
@@ -28,6 +29,7 @@ gtk4/t/test_gtk4
 webview/build/
 webview/examples/hello
 webview/examples/notes
+webview/examples/arcade
 webview/t/test_webview
 
 mobile/build/
@@ -40,6 +42,13 @@ stradagui/examples/demo_gtk4
 stradagui/t/*.c
 stradagui/t/test_stradagui_libui
 stradagui/t/test_stradagui_gtk4
+
+raylib/*.c
+raylib/examples/*.c
+raylib/t/*.c
+raylib/examples/starfighter
+raylib/examples/cube3d
+raylib/t/test_raylib
 
 # Vendored / fetched C dependencies
 libui/vendor/

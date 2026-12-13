@@ -1,0 +1,222 @@
+use lib ".";
+use lib "..";
+use raylib;
+
+func spawn_burst(scalar $parts, num $x, num $y, int $r, int $g, int $b, int $cnt) void {
+    for (my int $i = 0; $i < $cnt; $i = $i + 1) {
+        my num $ang = (0.0 + ($i * 29 + int($x)) % 360) * 0.0174533;
+        my num $spd = 80.0 + (0.0 + (($i * 53) % 180));
+        push(@{$parts}, {
+            "x" => $x, "y" => $y,
+            "vx" => math::cos($ang) * $spd, "vy" => math::sin($ang) * $spd,
+            "life" => 0.45, "r" => $r, "g" => $g, "b" => $b
+        });
+    }
+}
+
+func reset_game(scalar $g, int $w, int $h) void {
+    $g->{"px"} = (0.0 + $w) * 0.5;
+    $g->{"py"} = (0.0 + $h) - 70.0;
+    $g->{"hp"} = 3;
+    $g->{"score"} = 0;
+    $g->{"wave"} = 1;
+    $g->{"over"} = 0;
+    $g->{"paused"} = 0;
+    $g->{"cooldown"} = 0.0;
+    $g->{"spawn_t"} = 0.2;
+    $g->{"bullets"} = [];
+    $g->{"enemies"} = [];
+    $g->{"parts"} = [];
+}
+
+func main() int {
+    my int $W = 900;
+    my int $H = 640;
+    raylib::set_config_flags(raylib::FLAG_VSYNC_HINT());
+    raylib::init_window($W, $H, "Strada Starfighter (raylib)");
+    raylib::set_target_fps(60);
+    raylib::init_audio_device();
+
+    my int $sfx_laser = raylib::gen_beep_sound(860.0, 0.07, 0.25);
+    my int $sfx_boom  = raylib::gen_beep_sound(140.0, 0.16, 0.40);
+    my int $sfx_hit   = raylib::gen_beep_sound(220.0, 0.22, 0.45);
+
+    my array @stars = ();
+    my int $seed = 1337;
+    for (my int $i = 0; $i < 85; $i = $i + 1) {
+        $seed = ($seed * 1103515245 + 12345) % 2147483647;
+        my num $sx = 0.0 + ($seed % $W);
+        $seed = ($seed * 1103515245 + 12345) % 2147483647;
+        my num $sy = 0.0 + ($seed % $H);
+        my num $spd = 35.0 + (0.0 + (($i % 4) * 35));
+        push(@stars, { "x" => $sx, "y" => $sy, "spd" => $spd, "sz" => ($i % 3 == 0 ? 2 : 1) });
+    }
+
+    my hash %g = ("hi" => 0);
+    reset_game(\%g, $W, $H);
+
+    while (!raylib::window_should_close()) {
+        my num $dt = raylib::get_frame_time();
+        if ($dt > 0.05) { $dt = 0.05; }
+        my int $sw = raylib::get_screen_width();
+        my int $sh = raylib::get_screen_height();
+
+        if (raylib::is_key_pressed(raylib::KEY_F()) || raylib::is_key_pressed(raylib::KEY_F11())) {
+            raylib::toggle_fullscreen();
+        }
+        if (raylib::is_key_pressed(raylib::KEY_P()) && $g{"over"} == 0) {
+            $g{"paused"} = $g{"paused"} ? 0 : 1;
+        }
+        if (raylib::is_key_pressed(raylib::KEY_R()) && $g{"over"} != 0) {
+            reset_game(\%g, $sw, $sh);
+        }
+
+        if ($g{"over"} == 0 && $g{"paused"} == 0) {
+            my num $spd = 420.0;
+            my num $px = $g{"px"};
+            my num $py = $g{"py"};
+            if (raylib::is_key_down(raylib::KEY_LEFT()) || raylib::is_key_down(raylib::KEY_A())) { $px = $px - $spd * $dt; }
+            if (raylib::is_key_down(raylib::KEY_RIGHT()) || raylib::is_key_down(raylib::KEY_D())) { $px = $px + $spd * $dt; }
+            if (raylib::is_key_down(raylib::KEY_UP()) || raylib::is_key_down(raylib::KEY_W())) { $py = $py - $spd * $dt; }
+            if (raylib::is_key_down(raylib::KEY_DOWN()) || raylib::is_key_down(raylib::KEY_S())) { $py = $py + $spd * $dt; }
+            if ($px < 24.0) { $px = 24.0; }
+            if ($px > (0.0 + $sw) - 24.0) { $px = (0.0 + $sw) - 24.0; }
+            if ($py < 80.0) { $py = 80.0; }
+            if ($py > (0.0 + $sh) - 28.0) { $py = (0.0 + $sh) - 28.0; }
+            $g{"px"} = $px;
+            $g{"py"} = $py;
+
+            $g{"cooldown"} = $g{"cooldown"} - $dt;
+            if ((raylib::is_key_down(raylib::KEY_SPACE()) || raylib::is_mouse_button_down(raylib::MOUSE_LEFT())) && $g{"cooldown"} <= 0.0) {
+                push(@{$g{"bullets"}}, { "x" => $px - 10.0, "y" => $py - 18.0 });
+                push(@{$g{"bullets"}}, { "x" => $px + 10.0, "y" => $py - 18.0 });
+                $g{"cooldown"} = 0.14;
+                raylib::play_sound($sfx_laser);
+            }
+
+            for (my int $si = 0; $si < size(@stars); $si = $si + 1) {
+                my scalar $st = $stars[$si];
+                $st->{"y"} = $st->{"y"} + $st->{"spd"} * $dt;
+                if ($st->{"y"} > (0.0 + $sh)) { $st->{"y"} = 0.0; }
+            }
+
+            $g{"spawn_t"} = $g{"spawn_t"} - $dt;
+            if ($g{"spawn_t"} <= 0.0) {
+                $seed = ($seed * 1103515245 + 12345) % 2147483647;
+                my num $ex = 36.0 + (0.0 + ($seed % ($sw - 72)));
+                my num $espd = 120.0 + (0.0 + ($g{"wave"} * 24)) + (0.0 + ($seed % 60));
+                push(@{$g{"enemies"}}, { "x" => $ex, "y" => -24.0, "spd" => $espd, "r" => 18.0 });
+                my num $interval = 0.72 - (0.0 + $g{"wave"}) * 0.05;
+                if ($interval < 0.22) { $interval = 0.22; }
+                $g{"spawn_t"} = $interval;
+            }
+
+            my array @keep_b = ();
+            my scalar $bs = $g{"bullets"};
+            my scalar $es = $g{"enemies"};
+            for (my int $bi = 0; $bi < size($bs); $bi = $bi + 1) {
+                my scalar $b = $bs->[$bi];
+                $b->{"y"} = $b->{"y"} - 680.0 * $dt;
+                if ($b->{"y"} < -12.0) { next; }
+                my int $hit = 0;
+                for (my int $ei = 0; $ei < size($es); $ei = $ei + 1) {
+                    my scalar $e = $es->[$ei];
+                    if ($e->{"dead"}) { next; }
+                    if (raylib::check_collision_circles($b->{"x"}, $b->{"y"}, 5.0, $e->{"x"}, $e->{"y"}, $e->{"r"})) {
+                        $e->{"dead"} = 1;
+                        $hit = 1;
+                        $g{"score"} = int($g{"score"}) + 100;
+                        if (int($g{"score"}) > int($g{"hi"})) { $g{"hi"} = int($g{"score"}); }
+                        $g{"wave"} = 1 + int(int($g{"score"}) / 1000);
+                        spawn_burst($g{"parts"}, $e->{"x"}, $e->{"y"}, 251, 146, 60, 12);
+                        raylib::play_sound($sfx_boom);
+                        break;
+                    }
+                }
+                if ($hit == 0) { push(@keep_b, $b); }
+            }
+            $g{"bullets"} = \@keep_b;
+
+            my array @keep_e = ();
+            for (my int $ei = 0; $ei < size($es); $ei = $ei + 1) {
+                my scalar $e = $es->[$ei];
+                if ($e->{"dead"}) { next; }
+                $e->{"y"} = $e->{"y"} + $e->{"spd"} * $dt;
+                if (raylib::check_collision_circles($e->{"x"}, $e->{"y"}, $e->{"r"}, $px, $py, 18.0)) {
+                    $g{"hp"} = int($g{"hp"}) - 1;
+                    spawn_burst($g{"parts"}, $px, $py, 248, 113, 113, 18);
+                    raylib::play_sound($sfx_hit);
+                    if (int($g{"hp"}) <= 0) { $g{"over"} = 1; }
+                    next;
+                }
+                if ($e->{"y"} < (0.0 + $sh) + 30.0) { push(@keep_e, $e); }
+            }
+            $g{"enemies"} = \@keep_e;
+
+            my array @keep_p = ();
+            my scalar $ps = $g{"parts"};
+            for (my int $pi = 0; $pi < size($ps); $pi = $pi + 1) {
+                my scalar $pt = $ps->[$pi];
+                $pt->{"x"} = $pt->{"x"} + $pt->{"vx"} * $dt;
+                $pt->{"y"} = $pt->{"y"} + $pt->{"vy"} * $dt;
+                $pt->{"life"} = $pt->{"life"} - $dt;
+                if ($pt->{"life"} > 0.0) { push(@keep_p, $pt); }
+            }
+            $g{"parts"} = \@keep_p;
+        }
+
+        raylib::begin_drawing();
+        raylib::clear_background(10, 15, 30, 255);
+
+        for (my int $si = 0; $si < size(@stars); $si = $si + 1) {
+            my scalar $st = $stars[$si];
+            raylib::draw_circle(int($st->{"x"}), int($st->{"y"}), 0.0 + $st->{"sz"}, 148, 163, 184, 180);
+        }
+
+        my scalar $ps = $g{"parts"};
+        for (my int $pi = 0; $pi < size($ps); $pi = $pi + 1) {
+            my scalar $pt = $ps->[$pi];
+            my int $al = int(($pt->{"life"} / 0.45) * 255.0);
+            raylib::draw_circle(int($pt->{"x"}), int($pt->{"y"}), 3.2, int($pt->{"r"}), int($pt->{"g"}), int($pt->{"b"}), $al);
+        }
+
+        my scalar $bs = $g{"bullets"};
+        for (my int $bi = 0; $bi < size($bs); $bi = $bi + 1) {
+            my scalar $b = $bs->[$bi];
+            raylib::draw_rectangle(int($b->{"x"}) - 2, int($b->{"y"}) - 8, 4, 14, 56, 189, 248, 255);
+        }
+
+        my scalar $es = $g{"enemies"};
+        for (my int $ei = 0; $ei < size($es); $ei = $ei + 1) {
+            my scalar $e = $es->[$ei];
+            raylib::draw_poly($e->{"x"}, $e->{"y"}, 6, $e->{"r"}, raylib::get_time() * 90.0, 244, 63, 94, 255);
+            raylib::draw_circle(int($e->{"x"}), int($e->{"y"}), 7.0, 253, 186, 116, 255);
+        }
+
+        if ($g{"over"} == 0) {
+            my num $px = $g{"px"};
+            my num $py = $g{"py"};
+            raylib::draw_triangle($px, $py - 22.0, $px - 18.0, $py + 16.0, $px + 18.0, $py + 16.0, 45, 212, 191, 255);
+            raylib::draw_circle(int($px), int($py + 2.0), 5.0, 224, 242, 254, 255);
+        }
+
+        raylib::draw_text("SCORE " . $g{"score"} . "   WAVE " . $g{"wave"} . "   BEST " . $g{"hi"}, 18, 14, 22, 226, 232, 240, 255);
+        for (my int $li = 0; $li < int($g{"hp"}); $li = $li + 1) {
+            raylib::draw_circle($sw - 28 - ($li * 26), 24, 9.0, 74, 222, 128, 255);
+        }
+        raylib::draw_text("WASD/Arrows: Move  |  Space/Click: Fire  |  P: Pause  |  F: Fullscreen", 18, $sh - 26, 15, 148, 163, 184, 220);
+
+        if ($g{"paused"} != 0) {
+            raylib::draw_text("PAUSED", int($sw / 2) - 70, int($sh / 2) - 24, 36, 251, 191, 36, 255);
+        }
+        if ($g{"over"} != 0) {
+            raylib::draw_text("GAME OVER", int($sw / 2) - 125, int($sh / 2) - 40, 42, 248, 113, 113, 255);
+            raylib::draw_text("Press R to Play Again", int($sw / 2) - 110, int($sh / 2) + 18, 20, 226, 232, 240, 255);
+        }
+        raylib::end_drawing();
+    }
+
+    raylib::close_audio_device();
+    raylib::close_window();
+    return 0;
+}
