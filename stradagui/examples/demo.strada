@@ -1,0 +1,48 @@
+# Backend-agnostic StradaGUI demo: runs identically on libui (Cocoa/Win32/GTK3)
+# and GTK 4 by simply switching the `-L` / backend library at build time.
+
+use StradaGUI;
+
+func main() int {
+    return StradaGUI::run_app("org.strada.gui.demo", "StradaGUI Demo (" . StradaGUI::backend() . ")", 580, 440, func (int $win) void {
+        my int $tabs = StradaGUI::new_tabs();
+
+        # Tab 1: Form Grid
+        my int $form_box = StradaGUI::new_vbox(10);
+        my int $grid = StradaGUI::new_grid(8);
+        my int $ent = StradaGUI::new_entry();
+        StradaGUI::entry_set_text($ent, "Strada");
+        my int $role = StradaGUI::new_dropdown(["Developer", "Designer", "Lead"]);
+        my int $btn = StradaGUI::new_button("Greet");
+        my int $status = StradaGUI::new_label("Backend: " . StradaGUI::backend());
+
+        StradaGUI::grid_attach($grid, StradaGUI::new_label("Name:"), 0, 0, 1, 1, 0);
+        StradaGUI::grid_attach($grid, $ent, 1, 0, 1, 1, 1);
+        StradaGUI::grid_attach($grid, StradaGUI::new_label("Role:"), 0, 1, 1, 1, 0);
+        StradaGUI::grid_attach($grid, $role, 1, 1, 1, 1, 1);
+        StradaGUI::grid_attach($grid, $btn, 1, 2, 1, 1, 0);
+
+        StradaGUI::button_on_click($btn, func (int $b) void {
+            my str $nm = StradaGUI::entry_get_text($ent);
+            StradaGUI::label_set_text($status, "Hello, " . $nm . "!");
+            StradaGUI::alert($win, "StradaGUI", "Hello, " . $nm . " via " . StradaGUI::backend() . "!");
+        });
+
+        StradaGUI::box_append($form_box, $grid, 0);
+        StradaGUI::box_append($form_box, StradaGUI::new_separator(0), 0);
+        StradaGUI::box_append($form_box, $status, 0);
+
+        # Tab 2: Data Table
+        my int $tbl = StradaGUI::new_table(["Component", "Status"], 0);
+        StradaGUI::table_append_row($tbl, ["Tabs", "Ready"]);
+        StradaGUI::table_append_row($tbl, ["Grid", "Ready"]);
+        StradaGUI::table_append_row($tbl, ["Table", "Ready"]);
+        StradaGUI::table_on_row_clicked($tbl, func (int $t, int $row) void {
+            say("Selected row " . $row . ": " . StradaGUI::table_get_cell($t, $row, 0));
+        });
+
+        StradaGUI::tabs_append($tabs, "Form", $form_box);
+        StradaGUI::tabs_append($tabs, "Components", $tbl);
+        StradaGUI::window_set_child($win, $tabs);
+    });
+}

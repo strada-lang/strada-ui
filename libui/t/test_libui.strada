@@ -106,6 +106,21 @@ func main() int {
 
     libui::tab_append($tab, "Main", $vbox);
     ok(libui::tab_num_pages($tab) == 1, "tab_num_pages == 1");
+
+    my int $tbl = libui::new_table(["Name", "Role"], 0);
+    ok($tbl != 0 && libui::table_num_columns($tbl) == 2, "new_table creates 2-column table");
+    libui::table_append_row($tbl, ["Alice", "Engineer"]);
+    libui::table_append_row($tbl, ["Bob", "Designer"]);
+    ok(libui::table_num_rows($tbl) == 2, "table_append_row adds rows");
+    ok(libui::table_get_cell($tbl, 1, 0) eq "Bob", "table_get_cell reads cell");
+    libui::table_set_cell($tbl, 1, 1, "Lead");
+    ok(libui::table_get_cell($tbl, 1, 1) eq "Lead", "table_set_cell updates cell");
+    libui::table_delete_row($tbl, 0);
+    ok(libui::table_num_rows($tbl) == 1 && libui::table_get_cell($tbl, 0, 0) eq "Bob", "table_delete_row shifts rows");
+    libui::table_on_row_clicked($tbl, func (int $t, int $row) void {});
+    libui::tab_append($tab, "Table", $tbl);
+    ok(libui::tab_num_pages($tab) == 2, "tab_append adds Table page");
+
     libui::window_set_child($win, $tab);
 
     # Register & replace callback + queue_main round-trip

@@ -132,6 +132,50 @@ static void sgtk_tramp_listbox_row(GtkListBox *lb, GtkListBoxRow *row, gpointer 
     if (ret) strada_decref(ret);
 }
 
+static void sgtk_tramp_notebook_switch(GtkNotebook *nb, GtkWidget *page, guint page_num, gpointer user_data) {
+    (void)page;
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)nb);
+    StradaValue *a1 = strada_new_int((int64_t)page_num);
+    StradaValue *ret = strada_closure_call2_pin(cb, a0, a1);
+    if (ret) strada_decref(ret);
+}
+
+typedef struct StradaGtkTable {
+    GtkWidget *scrolled;
+    GtkWidget *listbox;
+    int num_cols;
+    int num_rows;
+    int row_cap;
+    GtkWidget ***cell_labels;
+    GtkWidget **row_widgets;
+} StradaGtkTable;
+
+static void sgtk_table_free(gpointer data) {
+    StradaGtkTable *st = (StradaGtkTable *)data;
+    if (!st) return;
+    if (st->cell_labels) {
+        for (int r = 0; r < st->num_rows; r++) {
+            free(st->cell_labels[r]);
+        }
+        free(st->cell_labels);
+    }
+    free(st->row_widgets);
+    free(st);
+}
+
+static void sgtk_tramp_table_row_selected(GtkListBox *lb, GtkListBoxRow *row, gpointer user_data) {
+    StradaValue *cb = (StradaValue *)user_data;
+    if (!cb) return;
+    StradaGtkTable *st = (StradaGtkTable *)g_object_get_data(G_OBJECT(lb), "strada-table");
+    int idx = row ? gtk_list_box_row_get_index(row) : -1;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)(st ? st->scrolled : (GtkWidget *)lb));
+    StradaValue *a1 = strada_new_int((int64_t)idx);
+    StradaValue *ret = strada_closure_call2_pin(cb, a0, a1);
+    if (ret) strada_decref(ret);
+}
+
 /* GSimpleAction activate: void(GSimpleAction*, GVariant*, gpointer) */
 static void sgtk_tramp_action(GSimpleAction *act, GVariant *param, gpointer user_data) {
     (void)param;
@@ -1229,6 +1273,20 @@ func notebook_get_n_pages(int $nb) int {
     __C__ {
         GtkNotebook *n = (GtkNotebook *)(intptr_t)strada_to_int(nb);
         if (n) ret = strada_new_int(gtk_notebook_get_n_pages(n));
+    }
+    return $ret;
+}
+
+func notebook_on_switch_page(int $nb, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        gpointer n = (gpointer)(intptr_t)strada_to_int(nb);
+        if (n && !sgtk_is_undef(cb)) {
+            strada_incref(cb);
+            gulong id = g_signal_connect_data(n, "switch-page", G_CALLBACK(sgtk_tramp_notebook_switch),
+                                              cb, sgtk_destroy_closure, (GConnectFlags)0);
+            ret = strada_new_int((int64_t)id);
+        }
     }
     return $ret;
 }
@@ -2428,4 +2486,231 @@ func cairo_show_text(int $cr, str $text) void {
             free(t);
         }
     }
+}
+
+# ============================================================================
+# Data Table (GtkScrolledWindow + Header + GtkListBox)
+# ============================================================================
+
+func table_new(scalar $columns) int {
+    my int $ret = 0;
+    __C__ {
+        StradaArray *av = strada_deref_array(columns);
+        size_t n = av ? strada_array_length(av) : 0;
+        int ncols = n > 0 ? (int)n : 1;
+
+        GtkWidget *sw = gtk_scrolled_window_new();
+        gtk_widget_set_hexpand(sw, TRUE);
+        gtk_widget_set_vexpand(sw, TRUE);
+        gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(sw), 140);
+
+        GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        GtkWidget *hdr_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_box_set_homogeneous(GTK_BOX(hdr_box), TRUE);
+        gtk_widget_set_margin_start(hdr_box, 6);
+        gtk_widget_set_margin_end(hdr_box, 6);
+        gtk_widget_set_margin_top(hdr_box, 4);
+
+        for (int c = 0; c < ncols; c++) {
+            char *hdr = (n > 0 && (size_t)c < n)
+                ? strada_to_str(av->elements[av->head + (size_t)c])
+                : strdup("Column 1");
+            GtkWidget *lbl = gtk_label_new(NULL);
+            char *mk = g_markup_printf_escaped("<b>%s</b>", hdr ? hdr : "");
+            gtk_label_set_markup(GTK_LABEL(lbl), mk);
+            g_free(mk);
+            gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
+            gtk_box_append(GTK_BOX(hdr_box), lbl);
+            free(hdr);
+        }
+
+        GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+        GtkWidget *lb = gtk_list_box_new();
+        gtk_list_box_set_selection_mode(GTK_LIST_BOX(lb), GTK_SELECTION_SINGLE);
+        gtk_widget_set_vexpand(lb, TRUE);
+
+        gtk_box_append(GTK_BOX(vbox), hdr_box);
+        gtk_box_append(GTK_BOX(vbox), sep);
+        gtk_box_append(GTK_BOX(vbox), lb);
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), vbox);
+
+        StradaGtkTable *st = (StradaGtkTable *)calloc(1, sizeof(StradaGtkTable));
+        if (st) {
+            st->scrolled = sw;
+            st->listbox = lb;
+            st->num_cols = ncols;
+            st->num_rows = 0;
+            st->row_cap = 0;
+            st->cell_labels = NULL;
+            st->row_widgets = NULL;
+            g_object_set_data_full(G_OBJECT(sw), "strada-table", st, sgtk_table_free);
+            g_object_set_data(G_OBJECT(lb), "strada-table", st);
+        }
+        ret = strada_new_int((int64_t)(intptr_t)sw);
+    }
+    return $ret;
+}
+
+func table_append_row(int $t, scalar $row) int {
+    my int $idx = -1;
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(t);
+        StradaGtkTable *st = sw ? (StradaGtkTable *)g_object_get_data(G_OBJECT(sw), "strada-table") : NULL;
+        if (st) {
+            if (st->num_rows >= st->row_cap) {
+                int ncap = st->row_cap == 0 ? 8 : st->row_cap * 2;
+                GtkWidget ***nc = (GtkWidget ***)realloc(st->cell_labels, (size_t)ncap * sizeof(GtkWidget **));
+                GtkWidget **nr = (GtkWidget **)realloc(st->row_widgets, (size_t)ncap * sizeof(GtkWidget *));
+                if (nc && nr) {
+                    st->cell_labels = nc;
+                    st->row_widgets = nr;
+                    st->row_cap = ncap;
+                } else {
+                    if (nc) st->cell_labels = nc;
+                    if (nr) st->row_widgets = nr;
+                }
+            }
+            if (st->num_rows < st->row_cap) {
+                int r = st->num_rows;
+                st->cell_labels[r] = (GtkWidget **)calloc((size_t)st->num_cols, sizeof(GtkWidget *));
+                GtkWidget *rbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+                gtk_box_set_homogeneous(GTK_BOX(rbox), TRUE);
+                gtk_widget_set_margin_start(rbox, 6);
+                gtk_widget_set_margin_end(rbox, 6);
+                gtk_widget_set_margin_top(rbox, 3);
+                gtk_widget_set_margin_bottom(rbox, 3);
+                StradaArray *av = strada_deref_array(row);
+                size_t rn = av ? strada_array_length(av) : 0;
+                for (int c = 0; c < st->num_cols; c++) {
+                    char *s = (size_t)c < rn ? strada_to_str(av->elements[av->head + (size_t)c]) : strdup("");
+                    GtkWidget *lbl = gtk_label_new(s ? s : "");
+                    gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
+                    gtk_box_append(GTK_BOX(rbox), lbl);
+                    st->cell_labels[r][c] = lbl;
+                    free(s);
+                }
+                st->row_widgets[r] = rbox;
+                gtk_list_box_append(GTK_LIST_BOX(st->listbox), rbox);
+                st->num_rows++;
+                idx = strada_new_int(r);
+            }
+        }
+    }
+    return $idx;
+}
+
+func table_set_cell(int $t, int $row, int $col, str $val) void {
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(t);
+        StradaGtkTable *st = sw ? (StradaGtkTable *)g_object_get_data(G_OBJECT(sw), "strada-table") : NULL;
+        int r = (int)strada_to_int(row);
+        int c = (int)strada_to_int(col);
+        if (st && r >= 0 && r < st->num_rows && c >= 0 && c < st->num_cols && st->cell_labels[r][c]) {
+            char *s = strada_to_str(val);
+            gtk_label_set_text(GTK_LABEL(st->cell_labels[r][c]), s ? s : "");
+            free(s);
+        }
+    }
+}
+
+func table_get_cell(int $t, int $row, int $col) str {
+    my str $ret = "";
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(t);
+        StradaGtkTable *st = sw ? (StradaGtkTable *)g_object_get_data(G_OBJECT(sw), "strada-table") : NULL;
+        int r = (int)strada_to_int(row);
+        int c = (int)strada_to_int(col);
+        if (st && r >= 0 && r < st->num_rows && c >= 0 && c < st->num_cols && st->cell_labels[r][c]) {
+            const char *s = gtk_label_get_text(GTK_LABEL(st->cell_labels[r][c]));
+            if (s) {
+                strada_decref(ret);
+                ret = strada_new_str(s);
+            }
+        }
+    }
+    return $ret;
+}
+
+func table_delete_row(int $t, int $row) void {
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(t);
+        StradaGtkTable *st = sw ? (StradaGtkTable *)g_object_get_data(G_OBJECT(sw), "strada-table") : NULL;
+        int r = (int)strada_to_int(row);
+        if (st && r >= 0 && r < st->num_rows) {
+            GtkListBoxRow *lrow = gtk_list_box_get_row_at_index(GTK_LIST_BOX(st->listbox), r);
+            if (lrow) gtk_list_box_remove(GTK_LIST_BOX(st->listbox), GTK_WIDGET(lrow));
+            free(st->cell_labels[r]);
+            for (int i = r; i + 1 < st->num_rows; i++) {
+                st->cell_labels[i] = st->cell_labels[i + 1];
+                st->row_widgets[i] = st->row_widgets[i + 1];
+            }
+            st->num_rows--;
+        }
+    }
+}
+
+func table_clear(int $t) void {
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(t);
+        StradaGtkTable *st = sw ? (StradaGtkTable *)g_object_get_data(G_OBJECT(sw), "strada-table") : NULL;
+        if (st) {
+            GtkWidget *child;
+            while ((child = gtk_widget_get_first_child(st->listbox)) != NULL) {
+                gtk_list_box_remove(GTK_LIST_BOX(st->listbox), child);
+            }
+            for (int r = 0; r < st->num_rows; r++) {
+                free(st->cell_labels[r]);
+            }
+            st->num_rows = 0;
+        }
+    }
+}
+
+func table_num_rows(int $t) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(t);
+        StradaGtkTable *st = sw ? (StradaGtkTable *)g_object_get_data(G_OBJECT(sw), "strada-table") : NULL;
+        if (st) ret = strada_new_int(st->num_rows);
+    }
+    return $ret;
+}
+
+func table_num_columns(int $t) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(t);
+        StradaGtkTable *st = sw ? (StradaGtkTable *)g_object_get_data(G_OBJECT(sw), "strada-table") : NULL;
+        if (st) ret = strada_new_int(st->num_cols);
+    }
+    return $ret;
+}
+
+func table_get_selected_row(int $t) int {
+    my int $ret = -1;
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(t);
+        StradaGtkTable *st = sw ? (StradaGtkTable *)g_object_get_data(G_OBJECT(sw), "strada-table") : NULL;
+        if (st && st->listbox) {
+            GtkListBoxRow *lrow = gtk_list_box_get_selected_row(GTK_LIST_BOX(st->listbox));
+            if (lrow) ret = strada_new_int(gtk_list_box_row_get_index(lrow));
+        }
+    }
+    return $ret;
+}
+
+func table_on_row_selected(int $t, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        GtkWidget *sw = (GtkWidget *)(intptr_t)strada_to_int(t);
+        StradaGtkTable *st = sw ? (StradaGtkTable *)g_object_get_data(G_OBJECT(sw), "strada-table") : NULL;
+        if (st && st->listbox && !sgtk_is_undef(cb)) {
+            strada_incref(cb);
+            gulong id = g_signal_connect_data(G_OBJECT(st->listbox), "row-selected",
+                                              G_CALLBACK(sgtk_tramp_table_row_selected),
+                                              cb, sgtk_destroy_closure, (GConnectFlags)0);
+            ret = strada_new_int((int64_t)id);
+        }
+    }
+    return $ret;
 }

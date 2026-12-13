@@ -33,6 +33,14 @@ webview/t/test_webview
 mobile/build/
 mobile/t/test_mobile
 
+stradagui/backends/*/*.c
+stradagui/examples/*.c
+stradagui/examples/demo_libui
+stradagui/examples/demo_gtk4
+stradagui/t/*.c
+stradagui/t/test_stradagui_libui
+stradagui/t/test_stradagui_gtk4
+
 # Vendored / fetched C dependencies
 libui/vendor/
 webview/vendor/

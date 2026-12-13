@@ -1,0 +1,343 @@
+# StradaGUI - Portable Cross-Platform GUI Library for Strada (GTK 4 Backend)
+# Application code imports `use StradaGUI;` and can swap freely between `libui`
+# and `gtk4` backends without changing a single line of application logic.
+
+package StradaGUI;
+version "1.0.0";
+
+use gtk4;
+
+our int $g_app = 0;
+our int $g_win = 0;
+
+func backend() str {
+    return "gtk4";
+}
+
+func run_app(str $app_id, str $title, int $w, int $h, scalar $on_ready) int {
+    my str $id = length($app_id) > 0 ? $app_id : "org.strada.gui";
+    my int $app = gtk4::application_new($id, gtk4::APP_FLAGS_NON_UNIQUE());
+    $g_app = $app;
+    $g_win = 0;
+
+    gtk4::application_on_activate($app, func (int $a) void {
+        my int $win = gtk4::application_window_new($a);
+        $g_win = $win;
+        gtk4::window_set_title($win, $title);
+        gtk4::window_set_default_size($win, $w > 0 ? $w : 520, $h > 0 ? $h : 400);
+        if (defined($on_ready)) {
+            $on_ready->($win);
+        }
+        gtk4::window_present($win);
+    });
+
+    my int $rc = gtk4::application_run($app);
+    $g_win = 0;
+    $g_app = 0;
+    gtk4::object_unref($app);
+    return $rc;
+}
+
+func quit() void {
+    if ($g_win != 0) {
+        gtk4::window_destroy($g_win);
+        $g_win = 0;
+    }
+    if ($g_app != 0) {
+        gtk4::application_quit($g_app);
+    }
+}
+
+func queue_main(scalar $cb) void {
+    gtk4::idle_add(func () int {
+        if (defined($cb)) {
+            $cb->();
+        }
+        return 0;
+    });
+}
+
+# Window & Dialogs
+func window_set_title(int $win, str $title) void {
+    gtk4::window_set_title($win, $title);
+}
+
+func window_get_title(int $win) str {
+    return gtk4::window_get_title($win);
+}
+
+func window_set_child(int $win, int $child) void {
+    gtk4::window_set_child($win, $child);
+}
+
+func window_close(int $win) void {
+    if ($win == $g_win) {
+        $g_win = 0;
+    }
+    gtk4::window_close($win);
+    if ($g_app != 0) {
+        gtk4::application_quit($g_app);
+    }
+}
+
+func alert(int $win, str $title, str $message) void {
+    gtk4::alert_dialog_show($win, $title, $message, ["OK"], undef);
+}
+
+func alert_error(int $win, str $title, str $message) void {
+    gtk4::alert_dialog_show($win, $title, $message, ["OK"], undef);
+}
+
+# Containers: Box, Grid, Tabs
+func new_vbox(int $spacing) int {
+    return gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), $spacing);
+}
+
+func new_hbox(int $spacing) int {
+    return gtk4::box_new(gtk4::ORIENTATION_HORIZONTAL(), $spacing);
+}
+
+func box_append(int $box, int $child, int $expand) void {
+    if ($expand != 0) {
+        gtk4::widget_set_hexpand($child, 1);
+        gtk4::widget_set_vexpand($child, 1);
+    }
+    gtk4::box_append($box, $child);
+}
+
+func new_grid(int $spacing) int {
+    my int $g = gtk4::grid_new();
+    my int $sp = $spacing > 0 ? $spacing : 8;
+    gtk4::grid_set_row_spacing($g, $sp);
+    gtk4::grid_set_column_spacing($g, $sp);
+    return $g;
+}
+
+func grid_attach(int $grid, int $child, int $col, int $row, int $col_span, int $row_span, int $expand) void {
+    my int $xs = $col_span > 0 ? $col_span : 1;
+    my int $ys = $row_span > 0 ? $row_span : 1;
+    if ($expand != 0) {
+        gtk4::widget_set_hexpand($child, 1);
+        gtk4::widget_set_vexpand($child, 1);
+    }
+    gtk4::grid_attach($grid, $child, $col, $row, $xs, $ys);
+}
+
+func new_tabs() int {
+    return gtk4::notebook_new();
+}
+
+func tabs_append(int $tabs, str $title, int $child) void {
+    gtk4::notebook_append_page_text($tabs, $child, $title);
+}
+
+func tabs_num_pages(int $tabs) int {
+    return gtk4::notebook_get_n_pages($tabs);
+}
+
+func tabs_selected(int $tabs) int {
+    return gtk4::notebook_get_current_page($tabs);
+}
+
+func tabs_set_selected(int $tabs, int $idx) void {
+    gtk4::notebook_set_current_page($tabs, $idx);
+}
+
+func tabs_on_changed(int $tabs, scalar $cb) void {
+    gtk4::notebook_on_switch_page($tabs, $cb);
+}
+
+# Data Table
+func new_table(scalar $columns, int $editable) int {
+    return gtk4::table_new($columns);
+}
+
+func table_append_row(int $t, scalar $row) int {
+    return gtk4::table_append_row($t, $row);
+}
+
+func table_set_cell(int $t, int $row, int $col, str $val) void {
+    gtk4::table_set_cell($t, $row, $col, $val);
+}
+
+func table_get_cell(int $t, int $row, int $col) str {
+    return gtk4::table_get_cell($t, $row, $col);
+}
+
+func table_delete_row(int $t, int $row) void {
+    gtk4::table_delete_row($t, $row);
+}
+
+func table_clear(int $t) void {
+    gtk4::table_clear($t);
+}
+
+func table_num_rows(int $t) int {
+    return gtk4::table_num_rows($t);
+}
+
+func table_num_columns(int $t) int {
+    return gtk4::table_num_columns($t);
+}
+
+func table_on_row_clicked(int $t, scalar $cb) void {
+    gtk4::table_on_row_selected($t, func (int $tbl, int $row) void {
+        if ($row >= 0 && defined($cb)) {
+            $cb->($tbl, $row);
+        }
+    });
+}
+
+# Controls
+func new_label(str $text) int {
+    return gtk4::label_new($text);
+}
+
+func label_get_text(int $l) str {
+    return gtk4::label_get_text($l);
+}
+
+func label_set_text(int $l, str $text) void {
+    gtk4::label_set_text($l, $text);
+}
+
+func new_button(str $text) int {
+    return gtk4::button_new_with_label($text);
+}
+
+func button_get_text(int $b) str {
+    return gtk4::button_get_label($b);
+}
+
+func button_set_text(int $b, str $text) void {
+    gtk4::button_set_label($b, $text);
+}
+
+func button_on_click(int $b, scalar $cb) void {
+    gtk4::button_on_clicked($b, $cb);
+}
+
+func new_entry() int {
+    return gtk4::entry_new();
+}
+
+func new_password_entry() int {
+    return gtk4::password_entry_new();
+}
+
+func entry_get_text(int $e) str {
+    return gtk4::editable_get_text($e);
+}
+
+func entry_set_text(int $e, str $text) void {
+    gtk4::editable_set_text($e, $text);
+}
+
+func entry_on_changed(int $e, scalar $cb) void {
+    gtk4::entry_on_changed($e, $cb);
+}
+
+func new_textarea() int {
+    my int $tv = gtk4::text_view_new();
+    gtk4::widget_set_hexpand($tv, 1);
+    gtk4::widget_set_vexpand($tv, 1);
+    return $tv;
+}
+
+func textarea_get_text(int $t) str {
+    return gtk4::text_view_get_text($t);
+}
+
+func textarea_set_text(int $t, str $text) void {
+    gtk4::text_view_set_text($t, $text);
+}
+
+func textarea_on_changed(int $t, scalar $cb) void {
+    gtk4::text_view_on_changed($t, $cb);
+}
+
+func new_checkbox(str $text) int {
+    return gtk4::check_button_new_with_label($text);
+}
+
+func checkbox_get_checked(int $c) int {
+    return gtk4::check_button_get_active($c);
+}
+
+func checkbox_set_checked(int $c, int $checked) void {
+    gtk4::check_button_set_active($c, $checked);
+}
+
+func checkbox_on_toggled(int $c, scalar $cb) void {
+    gtk4::check_button_on_toggled($c, $cb);
+}
+
+func new_slider(int $min, int $max) int {
+    return gtk4::scale_new_with_range(gtk4::ORIENTATION_HORIZONTAL(), 0.0 + $min, 0.0 + $max, 1.0);
+}
+
+func slider_get_value(int $s) int {
+    return int(gtk4::scale_get_value($s) + 0.5);
+}
+
+func slider_set_value(int $s, int $val) void {
+    gtk4::scale_set_value($s, 0.0 + $val);
+}
+
+func slider_on_changed(int $s, scalar $cb) void {
+    gtk4::scale_on_value_changed($s, $cb);
+}
+
+func new_spinbox(int $min, int $max) int {
+    return gtk4::spin_button_new_with_range(0.0 + $min, 0.0 + $max, 1.0);
+}
+
+func spinbox_get_value(int $s) int {
+    return gtk4::spin_button_get_value_as_int($s);
+}
+
+func spinbox_set_value(int $s, int $val) void {
+    gtk4::spin_button_set_value($s, 0.0 + $val);
+}
+
+func spinbox_on_changed(int $s, scalar $cb) void {
+    gtk4::spin_button_on_value_changed($s, $cb);
+}
+
+func new_progress() int {
+    return gtk4::progress_bar_new();
+}
+
+func progress_set_value(int $p, int $pct) void {
+    my num $frac = (0.0 + $pct) / 100.0;
+    if ($frac < 0.0) { $frac = 0.0; }
+    if ($frac > 1.0) { $frac = 1.0; }
+    gtk4::progress_bar_set_fraction($p, $frac);
+}
+
+func progress_get_value(int $p) int {
+    return int(gtk4::progress_bar_get_fraction($p) * 100.0 + 0.5);
+}
+
+func new_dropdown(scalar $options) int {
+    if (defined($options) && ref($options) eq "ARRAY" && size($options) > 0) {
+        return gtk4::drop_down_new_from_strings($options);
+    }
+    return gtk4::drop_down_new_from_strings(["Option 1"]);
+}
+
+func dropdown_get_selected(int $d) int {
+    return gtk4::drop_down_get_selected($d);
+}
+
+func dropdown_set_selected(int $d, int $idx) void {
+    gtk4::drop_down_set_selected($d, $idx);
+}
+
+func dropdown_on_changed(int $d, scalar $cb) void {
+    gtk4::drop_down_on_selected($d, $cb);
+}
+
+func new_separator(int $vertical) int {
+    return gtk4::separator_new($vertical != 0 ? gtk4::ORIENTATION_VERTICAL() : gtk4::ORIENTATION_HORIZONTAL());
+}

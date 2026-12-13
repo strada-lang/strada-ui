@@ -1,0 +1,121 @@
+use StradaGUI;
+
+our int $passed = 0;
+our int $failed = 0;
+
+func ok(int $cond, str $msg) void {
+    if ($cond) {
+        $passed = $passed + 1;
+        say("ok " . ($passed + $failed) . " - " . $msg);
+    } else {
+        $failed = $failed + 1;
+        say("not ok " . ($passed + $failed) . " - " . $msg);
+    }
+}
+
+func main() int {
+    my str $bk = StradaGUI::backend();
+    ok($bk eq "libui" || $bk eq "gtk4", "StradaGUI::backend is " . $bk);
+
+    my hash %state = ("idle_ran" => 0);
+
+    my int $rc = StradaGUI::run_app("org.strada.gui.test", "StradaGUI Test", 520, 420, func (int $win) void {
+        ok($win != 0, "run_app provided window handle");
+        ok(StradaGUI::window_get_title($win) eq "StradaGUI Test", "window_get_title matches");
+        StradaGUI::window_set_title($win, "Swapped Backend: " . $bk);
+        ok(StradaGUI::window_get_title($win) eq "Swapped Backend: " . $bk, "window_set_title updated title");
+
+        my int $tabs = StradaGUI::new_tabs();
+        my int $vbox = StradaGUI::new_vbox(8);
+        my int $hbox = StradaGUI::new_hbox(8);
+
+        my int $lbl = StradaGUI::new_label("Init");
+        StradaGUI::label_set_text($lbl, "Hello StradaGUI");
+        ok(StradaGUI::label_get_text($lbl) eq "Hello StradaGUI", "label round-trip");
+
+        my int $btn = StradaGUI::new_button("Go");
+        StradaGUI::button_set_text($btn, "Run");
+        ok(StradaGUI::button_get_text($btn) eq "Run", "button round-trip");
+        StradaGUI::button_on_click($btn, func (int $b) void {});
+
+        my int $ent = StradaGUI::new_entry();
+        StradaGUI::entry_set_text($ent, "Portable UI");
+        ok(StradaGUI::entry_get_text($ent) eq "Portable UI", "entry round-trip");
+
+        my int $ta = StradaGUI::new_textarea();
+        StradaGUI::textarea_set_text($ta, "Line 1\nLine 2");
+        ok(StradaGUI::textarea_get_text($ta) eq "Line 1\nLine 2", "textarea round-trip");
+
+        my int $chk = StradaGUI::new_checkbox("Active");
+        StradaGUI::checkbox_set_checked($chk, 1);
+        ok(StradaGUI::checkbox_get_checked($chk) == 1, "checkbox round-trip");
+
+        my int $sli = StradaGUI::new_slider(0, 100);
+        StradaGUI::slider_set_value($sli, 40);
+        ok(StradaGUI::slider_get_value($sli) == 40, "slider round-trip");
+
+        my int $spn = StradaGUI::new_spinbox(0, 100);
+        StradaGUI::spinbox_set_value($spn, 25);
+        ok(StradaGUI::spinbox_get_value($spn) == 25, "spinbox round-trip");
+
+        my int $pb = StradaGUI::new_progress();
+        StradaGUI::progress_set_value($pb, 75);
+        ok(StradaGUI::progress_get_value($pb) == 75, "progress round-trip");
+
+        my int $dd = StradaGUI::new_dropdown(["Alpha", "Beta", "Gamma"]);
+        StradaGUI::dropdown_set_selected($dd, 2);
+        ok(StradaGUI::dropdown_get_selected($dd) == 2, "dropdown round-trip");
+
+        StradaGUI::box_append($hbox, $lbl, 1);
+        StradaGUI::box_append($hbox, $btn, 0);
+        StradaGUI::box_append($vbox, $hbox, 0);
+        StradaGUI::box_append($vbox, $ent, 0);
+        StradaGUI::box_append($vbox, $ta, 1);
+        StradaGUI::box_append($vbox, $chk, 0);
+        StradaGUI::box_append($vbox, $sli, 0);
+        StradaGUI::box_append($vbox, $spn, 0);
+        StradaGUI::box_append($vbox, $pb, 0);
+        StradaGUI::box_append($vbox, $dd, 0);
+
+        # Grid tab
+        my int $grid = StradaGUI::new_grid(8);
+        StradaGUI::grid_attach($grid, StradaGUI::new_label("R0C0"), 0, 0, 1, 1, 0);
+        StradaGUI::grid_attach($grid, StradaGUI::new_label("R0C1"), 1, 0, 1, 1, 0);
+        StradaGUI::grid_attach($grid, StradaGUI::new_label("R1C0"), 0, 1, 1, 1, 0);
+        StradaGUI::grid_attach($grid, StradaGUI::new_label("R1C1"), 1, 1, 1, 1, 0);
+
+        # Table tab
+        my int $tbl = StradaGUI::new_table(["ColA", "ColB"], 0);
+        ok($tbl != 0 && StradaGUI::table_num_columns($tbl) == 2, "new_table creates 2 columns");
+        StradaGUI::table_append_row($tbl, ["One", "1"]);
+        StradaGUI::table_append_row($tbl, ["Two", "2"]);
+        ok(StradaGUI::table_num_rows($tbl) == 2, "table_append_row adds rows");
+        ok(StradaGUI::table_get_cell($tbl, 1, 0) eq "Two", "table_get_cell reads cell");
+        StradaGUI::table_set_cell($tbl, 1, 1, "20");
+        ok(StradaGUI::table_get_cell($tbl, 1, 1) eq "20", "table_set_cell updates cell");
+        StradaGUI::table_delete_row($tbl, 0);
+        ok(StradaGUI::table_num_rows($tbl) == 1 && StradaGUI::table_get_cell($tbl, 0, 0) eq "Two", "table_delete_row deletes row");
+
+        StradaGUI::tabs_append($tabs, "Controls", $vbox);
+        StradaGUI::tabs_append($tabs, "Grid", $grid);
+        StradaGUI::tabs_append($tabs, "Table", $tbl);
+        StradaGUI::tabs_on_changed($tabs, func (int $tb, int $pg) void {});
+        ok(StradaGUI::tabs_num_pages($tabs) == 3, "tabs_num_pages == 3");
+
+        StradaGUI::window_set_child($win, $tabs);
+
+        StradaGUI::queue_main(func () void {
+            $state{"idle_ran"} = 1;
+            StradaGUI::quit();
+        });
+    });
+
+    ok($rc == 0 && $state{"idle_ran"} == 1, "run_app + queue_main + quit cleanly on " . $bk);
+
+    say("1.." . ($passed + $failed));
+    if ($failed > 0) {
+        return 1;
+    }
+    say("All " . $passed . " StradaGUI (" . $bk . ") tests passed!");
+    return 0;
+}

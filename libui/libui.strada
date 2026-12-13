@@ -148,6 +148,69 @@ typedef struct StradaUIAreaWrap {
 
 static StradaUIAreaWrap *sui_area_head = NULL;
 
+/* C-backed store for uiTable / uiTableModel */
+typedef struct StradaUITableWrap {
+    uiTableModelHandler handler;
+    uiTableModel *model;
+    uiTable *table;
+    int num_cols;
+    int num_rows;
+    int row_cap;
+    char ***cells;
+    struct StradaUITableWrap *next;
+} StradaUITableWrap;
+
+static StradaUITableWrap *sui_table_head = NULL;
+
+static StradaUITableWrap *sui_table_find(uiTable *t) {
+    StradaUITableWrap *cur = sui_table_head;
+    while (cur) {
+        if (cur->table == t) return cur;
+        cur = cur->next;
+    }
+    return NULL;
+}
+
+static int sui_tbl_num_columns(uiTableModelHandler *mh, uiTableModel *m) {
+    (void)m;
+    StradaUITableWrap *w = (StradaUITableWrap *)mh;
+    return w ? w->num_cols : 0;
+}
+
+static uiTableValueType sui_tbl_col_type(uiTableModelHandler *mh, uiTableModel *m, int col) {
+    (void)mh;
+    (void)m;
+    (void)col;
+    return uiTableValueTypeString;
+}
+
+static int sui_tbl_num_rows(uiTableModelHandler *mh, uiTableModel *m) {
+    (void)m;
+    StradaUITableWrap *w = (StradaUITableWrap *)mh;
+    return w ? w->num_rows : 0;
+}
+
+static uiTableValue *sui_tbl_cell_value(uiTableModelHandler *mh, uiTableModel *m, int row, int col) {
+    (void)m;
+    StradaUITableWrap *w = (StradaUITableWrap *)mh;
+    if (!w || row < 0 || row >= w->num_rows || col < 0 || col >= w->num_cols) {
+        return uiNewTableValueString("");
+    }
+    const char *s = w->cells[row][col];
+    return uiNewTableValueString(s ? s : "");
+}
+
+static void sui_tbl_set_cell_value(uiTableModelHandler *mh, uiTableModel *m, int row, int col, const uiTableValue *val) {
+    (void)m;
+    StradaUITableWrap *w = (StradaUITableWrap *)mh;
+    if (!w || row < 0 || row >= w->num_rows || col < 0 || col >= w->num_cols) return;
+    if (val && uiTableValueGetType(val) == uiTableValueTypeString) {
+        const char *ns = uiTableValueString(val);
+        free(w->cells[row][col]);
+        w->cells[row][col] = strdup(ns ? ns : "");
+    }
+}
+
 static void sui_cb_clear_all(void) {
     StradaUICbNode *cur = sui_cb_head;
     sui_cb_head = NULL;
@@ -169,6 +232,25 @@ static void sui_cb_clear_all(void) {
         free(ac);
         ac = next;
     }
+    StradaUITableWrap *tc = sui_table_head;
+    sui_table_head = NULL;
+    while (tc) {
+        StradaUITableWrap *next = tc->next;
+        if (tc->model) uiFreeTableModel(tc->model);
+        if (tc->cells) {
+            for (int r = 0; r < tc->num_rows; r++) {
+                if (tc->cells[r]) {
+                    for (int c = 0; c < tc->num_cols; c++) {
+                        free(tc->cells[r][c]);
+                    }
+                    free(tc->cells[r]);
+                }
+            }
+            free(tc->cells);
+        }
+        free(tc);
+        tc = next;
+    }
 }
 
 /* =========================================================================
@@ -181,6 +263,23 @@ static void sui_tramp_void_sender(void *sender, void *data) {
     StradaValue *arg = strada_new_int((int64_t)(intptr_t)sender);
     StradaValue *ret = strada_closure_call1_pin(node->cb, arg);
     if (ret) strada_decref(ret);
+}
+
+static void sui_tramp_void_sender_int(void *sender, int val, void *data) {
+    StradaUICbNode *node = (StradaUICbNode *)data;
+    if (!node || !node->cb) return;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)sender);
+    StradaValue *a1 = strada_new_int((int64_t)val);
+    StradaValue *ret = strada_closure_call2_pin(node->cb, a0, a1);
+    if (ret) strada_decref(ret);
+}
+
+static void sui_tbl_row_cb(uiTable *t, int row, void *data) {
+    sui_tramp_void_sender_int(t, row, data);
+}
+
+static void sui_tbl_hdr_cb(uiTable *t, int col, void *data) {
+    sui_tramp_void_sender_int(t, col, data);
 }
 
 static int sui_tramp_int_sender(void *sender, void *data) {
@@ -2405,6 +2504,215 @@ func draw_text(int $ctx, str $text, num $x, num $y, num $width,
             uiFreeAttributedString(as);
             free(txt);
             free(fam);
+        }
+    }
+}
+
+# ============================================================================
+# Data Table (uiTable & uiTableModel)
+# ============================================================================
+
+func new_table(scalar $columns, int $editable) int {
+    my int $ret = 0;
+    __C__ {
+        StradaArray *av = strada_deref_array(columns);
+        size_t n = av ? strada_array_length(av) : 0;
+        int ncols = n > 0 ? (int)n : 1;
+        int ed = strada_to_int(editable) ? uiTableModelColumnAlwaysEditable : uiTableModelColumnNeverEditable;
+
+        StradaUITableWrap *w = (StradaUITableWrap *)calloc(1, sizeof(StradaUITableWrap));
+        if (w) {
+            w->num_cols = ncols;
+            w->num_rows = 0;
+            w->row_cap = 0;
+            w->cells = NULL;
+            w->handler.NumColumns = sui_tbl_num_columns;
+            w->handler.ColumnType = sui_tbl_col_type;
+            w->handler.NumRows = sui_tbl_num_rows;
+            w->handler.CellValue = sui_tbl_cell_value;
+            w->handler.SetCellValue = sui_tbl_set_cell_value;
+            w->model = uiNewTableModel(&w->handler);
+
+            uiTableParams params;
+            params.Model = w->model;
+            params.RowBackgroundColorModelColumn = -1;
+            w->table = uiNewTable(&params);
+
+            for (int c = 0; c < ncols; c++) {
+                char *hdr = (n > 0 && (size_t)c < n)
+                    ? strada_to_str(av->elements[av->head + (size_t)c])
+                    : strdup("Column 1");
+                uiTableAppendTextColumn(w->table, hdr ? hdr : "", c, ed, NULL);
+                free(hdr);
+            }
+            w->next = sui_table_head;
+            sui_table_head = w;
+            ret = strada_new_int((int64_t)(intptr_t)w->table);
+        }
+    }
+    return $ret;
+}
+
+func table_append_row(int $t, scalar $row) int {
+    my int $idx = -1;
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        if (w) {
+            if (w->num_rows >= w->row_cap) {
+                int ncap = w->row_cap == 0 ? 8 : w->row_cap * 2;
+                char ***nc = (char ***)realloc(w->cells, (size_t)ncap * sizeof(char **));
+                if (nc) {
+                    w->cells = nc;
+                    w->row_cap = ncap;
+                }
+            }
+            if (w->num_rows < w->row_cap) {
+                int r = w->num_rows;
+                w->cells[r] = (char **)calloc((size_t)w->num_cols, sizeof(char *));
+                StradaArray *av = strada_deref_array(row);
+                size_t rn = av ? strada_array_length(av) : 0;
+                for (int c = 0; c < w->num_cols; c++) {
+                    if ((size_t)c < rn) {
+                        char *s = strada_to_str(av->elements[av->head + (size_t)c]);
+                        w->cells[r][c] = s ? s : strdup("");
+                    } else {
+                        w->cells[r][c] = strdup("");
+                    }
+                }
+                w->num_rows++;
+                uiTableModelRowInserted(w->model, r);
+                idx = strada_new_int(r);
+            }
+        }
+    }
+    return $idx;
+}
+
+func table_set_cell(int $t, int $row, int $col, str $val) void {
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        int r = (int)strada_to_int(row);
+        int c = (int)strada_to_int(col);
+        if (w && r >= 0 && r < w->num_rows && c >= 0 && c < w->num_cols) {
+            char *ns = strada_to_str(val);
+            free(w->cells[r][c]);
+            w->cells[r][c] = ns ? ns : strdup("");
+            uiTableModelRowChanged(w->model, r);
+        }
+    }
+}
+
+func table_get_cell(int $t, int $row, int $col) str {
+    my str $ret = "";
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        int r = (int)strada_to_int(row);
+        int c = (int)strada_to_int(col);
+        if (w && r >= 0 && r < w->num_rows && c >= 0 && c < w->num_cols && w->cells[r][c]) {
+            strada_decref(ret);
+            ret = strada_new_str(w->cells[r][c]);
+        }
+    }
+    return $ret;
+}
+
+func table_delete_row(int $t, int $row) void {
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        int r = (int)strada_to_int(row);
+        if (w && r >= 0 && r < w->num_rows) {
+            if (w->cells[r]) {
+                for (int c = 0; c < w->num_cols; c++) {
+                    free(w->cells[r][c]);
+                }
+                free(w->cells[r]);
+            }
+            for (int i = r; i + 1 < w->num_rows; i++) {
+                w->cells[i] = w->cells[i + 1];
+            }
+            w->num_rows--;
+            uiTableModelRowDeleted(w->model, r);
+        }
+    }
+}
+
+func table_clear(int $t) void {
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        if (w) {
+            while (w->num_rows > 0) {
+                int r = w->num_rows - 1;
+                if (w->cells[r]) {
+                    for (int c = 0; c < w->num_cols; c++) {
+                        free(w->cells[r][c]);
+                    }
+                    free(w->cells[r]);
+                }
+                w->num_rows--;
+                uiTableModelRowDeleted(w->model, r);
+            }
+        }
+    }
+}
+
+func table_num_rows(int $t) int {
+    my int $ret = 0;
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        if (w) ret = strada_new_int(w->num_rows);
+    }
+    return $ret;
+}
+
+func table_num_columns(int $t) int {
+    my int $ret = 0;
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        if (w) ret = strada_new_int(w->num_cols);
+    }
+    return $ret;
+}
+
+func table_set_header_visible(int $t, int $visible) void {
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        if (tbl) uiTableHeaderSetVisible(tbl, (int)strada_to_int(visible));
+    }
+}
+
+func table_on_row_clicked(int $t, scalar $cb) void {
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        if (tbl) {
+            StradaUICbNode *node = sui_cb_register(tbl, 10, cb);
+            uiTableOnRowClicked(tbl, node ? sui_tbl_row_cb : NULL, node);
+        }
+    }
+}
+
+func table_on_row_double_clicked(int $t, scalar $cb) void {
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        if (tbl) {
+            StradaUICbNode *node = sui_cb_register(tbl, 11, cb);
+            uiTableOnRowDoubleClicked(tbl, node ? sui_tbl_row_cb : NULL, node);
+        }
+    }
+}
+
+func table_on_header_clicked(int $t, scalar $cb) void {
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        if (tbl) {
+            StradaUICbNode *node = sui_cb_register(tbl, 12, cb);
+            uiTableHeaderOnClicked(tbl, node ? sui_tbl_hdr_cb : NULL, node);
         }
     }
 }

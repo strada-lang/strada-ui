@@ -120,10 +120,25 @@ func main() int {
         my int $nb = gtk4::notebook_new();
         gtk4::notebook_append_page_text($nb, $chk, "Tab 1");
         gtk4::notebook_append_page_text($nb, $tbtn, "Tab 2");
+        gtk4::notebook_on_switch_page($nb, func (int $n, int $pg) void {});
         ok(gtk4::notebook_get_n_pages($nb) == 2, "notebook n_pages == 2");
+
+        # Data Table
+        my int $tbl = gtk4::table_new(["Name", "Role"]);
+        ok($tbl != 0 && gtk4::table_num_columns($tbl) == 2, "table_new creates 2-column table");
+        gtk4::table_append_row($tbl, ["Alice", "Engineer"]);
+        gtk4::table_append_row($tbl, ["Bob", "Designer"]);
+        ok(gtk4::table_num_rows($tbl) == 2, "table_append_row adds rows");
+        ok(gtk4::table_get_cell($tbl, 1, 0) eq "Bob", "table_get_cell reads cell");
+        gtk4::table_set_cell($tbl, 1, 1, "Lead");
+        ok(gtk4::table_get_cell($tbl, 1, 1) eq "Lead", "table_set_cell updates cell");
+        gtk4::table_delete_row($tbl, 0);
+        ok(gtk4::table_num_rows($tbl) == 1 && gtk4::table_get_cell($tbl, 0, 0) eq "Bob", "table_delete_row shifts rows");
+        gtk4::table_on_row_selected($tbl, func (int $t, int $row) void {});
 
         gtk4::box_append($vbox, $stack);
         gtk4::box_append($vbox, $nb);
+        gtk4::box_append($vbox, $tbl);
         gtk4::box_append($vbox, $sw);
         gtk4::box_append($vbox, $ent);
         gtk4::box_append($vbox, $tv);

@@ -1,0 +1,337 @@
+# StradaGUI - Portable Cross-Platform GUI Library for Strada (libui Backend)
+# Application code imports `use StradaGUI;` and can swap freely between `libui`
+# and `gtk4` backends without changing a single line of application logic.
+
+package StradaGUI;
+version "1.0.0";
+
+use libui;
+
+our int $g_win = 0;
+our int $g_closed = 0;
+
+func backend() str {
+    return "libui";
+}
+
+func run_app(str $app_id, str $title, int $w, int $h, scalar $on_ready) int {
+    libui::init_or_die();
+    $g_closed = 0;
+    my int $win = libui::new_window($title, $w, $h, 0);
+    $g_win = $win;
+    libui::window_set_margined($win, 1);
+    libui::window_on_closing($win, func (int $wd) int {
+        $g_closed = 1;
+        $g_win = 0;
+        libui::quit();
+        return 1;
+    });
+
+    if (defined($on_ready)) {
+        $on_ready->($win);
+    }
+
+    libui::control_show($win);
+    libui::run();
+
+    if ($g_closed == 0 && $g_win != 0) {
+        libui::control_destroy($g_win);
+        $g_win = 0;
+        $g_closed = 1;
+    }
+    libui::uninit();
+    return 0;
+}
+
+func quit() void {
+    libui::quit();
+}
+
+func queue_main(scalar $cb) void {
+    libui::queue_main($cb);
+}
+
+# Window & Dialogs
+func window_set_title(int $win, str $title) void {
+    libui::window_set_title($win, $title);
+}
+
+func window_get_title(int $win) str {
+    return libui::window_title($win);
+}
+
+func window_set_child(int $win, int $child) void {
+    libui::window_set_child($win, $child);
+}
+
+func window_close(int $win) void {
+    if ($win == $g_win && $g_win != 0) {
+        $g_closed = 1;
+        $g_win = 0;
+    }
+    libui::control_destroy($win);
+    libui::quit();
+}
+
+func alert(int $win, str $title, str $message) void {
+    libui::msg_box($win, $title, $message);
+}
+
+func alert_error(int $win, str $title, str $message) void {
+    libui::msg_box_error($win, $title, $message);
+}
+
+# Containers: Box, Grid, Tabs
+func new_vbox(int $spacing) int {
+    my int $b = libui::new_vertical_box();
+    libui::box_set_padded($b, $spacing > 0 ? 1 : 0);
+    return $b;
+}
+
+func new_hbox(int $spacing) int {
+    my int $b = libui::new_horizontal_box();
+    libui::box_set_padded($b, $spacing > 0 ? 1 : 0);
+    return $b;
+}
+
+func box_append(int $box, int $child, int $expand) void {
+    libui::box_append($box, $child, $expand);
+}
+
+func new_grid(int $spacing) int {
+    my int $g = libui::new_grid();
+    libui::grid_set_padded($g, $spacing > 0 ? 1 : 0);
+    return $g;
+}
+
+func grid_attach(int $grid, int $child, int $col, int $row, int $col_span, int $row_span, int $expand) void {
+    my int $xs = $col_span > 0 ? $col_span : 1;
+    my int $ys = $row_span > 0 ? $row_span : 1;
+    my int $ex = $expand != 0 ? 1 : 0;
+    libui::grid_append($grid, $child, $col, $row, $xs, $ys, 1, 0, $ex, 0);
+}
+
+func new_tabs() int {
+    return libui::new_tab();
+}
+
+func tabs_append(int $tabs, str $title, int $child) void {
+    my int $idx = libui::tab_num_pages($tabs);
+    libui::tab_append($tabs, $title, $child);
+    libui::tab_set_margined($tabs, $idx, 1);
+}
+
+func tabs_num_pages(int $tabs) int {
+    return libui::tab_num_pages($tabs);
+}
+
+func tabs_selected(int $tabs) int {
+    return libui::tab_selected($tabs);
+}
+
+func tabs_set_selected(int $tabs, int $idx) void {
+    libui::tab_set_selected($tabs, $idx);
+}
+
+func tabs_on_changed(int $tabs, scalar $cb) void {
+    libui::tab_on_selected($tabs, func (int $tb) void {
+        if (defined($cb)) {
+            $cb->($tb, libui::tab_selected($tb));
+        }
+    });
+}
+
+# Data Table
+func new_table(scalar $columns, int $editable) int {
+    return libui::new_table($columns, $editable);
+}
+
+func table_append_row(int $t, scalar $row) int {
+    return libui::table_append_row($t, $row);
+}
+
+func table_set_cell(int $t, int $row, int $col, str $val) void {
+    libui::table_set_cell($t, $row, $col, $val);
+}
+
+func table_get_cell(int $t, int $row, int $col) str {
+    return libui::table_get_cell($t, $row, $col);
+}
+
+func table_delete_row(int $t, int $row) void {
+    libui::table_delete_row($t, $row);
+}
+
+func table_clear(int $t) void {
+    libui::table_clear($t);
+}
+
+func table_num_rows(int $t) int {
+    return libui::table_num_rows($t);
+}
+
+func table_num_columns(int $t) int {
+    return libui::table_num_columns($t);
+}
+
+func table_on_row_clicked(int $t, scalar $cb) void {
+    libui::table_on_row_clicked($t, $cb);
+}
+
+# Controls
+func new_label(str $text) int {
+    return libui::new_label($text);
+}
+
+func label_get_text(int $l) str {
+    return libui::label_text($l);
+}
+
+func label_set_text(int $l, str $text) void {
+    libui::label_set_text($l, $text);
+}
+
+func new_button(str $text) int {
+    return libui::new_button($text);
+}
+
+func button_get_text(int $b) str {
+    return libui::button_text($b);
+}
+
+func button_set_text(int $b, str $text) void {
+    libui::button_set_text($b, $text);
+}
+
+func button_on_click(int $b, scalar $cb) void {
+    libui::button_on_clicked($b, $cb);
+}
+
+func new_entry() int {
+    return libui::new_entry();
+}
+
+func new_password_entry() int {
+    return libui::new_password_entry();
+}
+
+func entry_get_text(int $e) str {
+    return libui::entry_text($e);
+}
+
+func entry_set_text(int $e, str $text) void {
+    libui::entry_set_text($e, $text);
+}
+
+func entry_on_changed(int $e, scalar $cb) void {
+    libui::entry_on_changed($e, $cb);
+}
+
+func new_textarea() int {
+    return libui::new_multiline_entry();
+}
+
+func textarea_get_text(int $t) str {
+    return libui::multiline_entry_text($t);
+}
+
+func textarea_set_text(int $t, str $text) void {
+    libui::multiline_entry_set_text($t, $text);
+}
+
+func textarea_on_changed(int $t, scalar $cb) void {
+    libui::multiline_entry_on_changed($t, $cb);
+}
+
+func new_checkbox(str $text) int {
+    return libui::new_checkbox($text);
+}
+
+func checkbox_get_checked(int $c) int {
+    return libui::checkbox_checked($c);
+}
+
+func checkbox_set_checked(int $c, int $checked) void {
+    libui::checkbox_set_checked($c, $checked);
+}
+
+func checkbox_on_toggled(int $c, scalar $cb) void {
+    libui::checkbox_on_toggled($c, $cb);
+}
+
+func new_slider(int $min, int $max) int {
+    return libui::new_slider($min, $max);
+}
+
+func slider_get_value(int $s) int {
+    return libui::slider_value($s);
+}
+
+func slider_set_value(int $s, int $val) void {
+    libui::slider_set_value($s, $val);
+}
+
+func slider_on_changed(int $s, scalar $cb) void {
+    libui::slider_on_changed($s, $cb);
+}
+
+func new_spinbox(int $min, int $max) int {
+    return libui::new_spinbox($min, $max);
+}
+
+func spinbox_get_value(int $s) int {
+    return libui::spinbox_value($s);
+}
+
+func spinbox_set_value(int $s, int $val) void {
+    libui::spinbox_set_value($s, $val);
+}
+
+func spinbox_on_changed(int $s, scalar $cb) void {
+    libui::spinbox_on_changed($s, $cb);
+}
+
+func new_progress() int {
+    return libui::new_progress_bar();
+}
+
+func progress_set_value(int $p, int $pct) void {
+    libui::progress_bar_set_value($p, $pct);
+}
+
+func progress_get_value(int $p) int {
+    return libui::progress_bar_value($p);
+}
+
+func new_dropdown(scalar $options) int {
+    my int $c = libui::new_combobox();
+    if (defined($options) && ref($options) eq "ARRAY") {
+        my int $n = size($options);
+        for (my int $i = 0; $i < $n; $i = $i + 1) {
+            libui::combobox_append($c, "" . $options->[$i]);
+        }
+        if ($n > 0) {
+            libui::combobox_set_selected($c, 0);
+        }
+    }
+    return $c;
+}
+
+func dropdown_get_selected(int $d) int {
+    return libui::combobox_selected($d);
+}
+
+func dropdown_set_selected(int $d, int $idx) void {
+    libui::combobox_set_selected($d, $idx);
+}
+
+func dropdown_on_changed(int $d, scalar $cb) void {
+    libui::combobox_on_selected($d, $cb);
+}
+
+func new_separator(int $vertical) int {
+    if ($vertical != 0) {
+        return libui::new_vertical_separator();
+    }
+    return libui::new_horizontal_separator();
+}
