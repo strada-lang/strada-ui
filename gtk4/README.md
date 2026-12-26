@@ -1,4 +1,4 @@
-# Strada `gtk4` Bindings (GTK 4)
+# `StradaGUI::GTK4`: GTK 4 for Strada
 
 Cross-platform GTK 4 GUI bindings for Strada:
 - **macOS:** Native Quartz/Cocoa backend (`brew install gtk4 pkg-config`)
@@ -17,7 +17,7 @@ Cross-platform GTK 4 GUI bindings for Strada:
 ## Building & Testing
 
 ```bash
-make          # builds gtk4.o and all examples
+make          # builds lib/StradaGUI/GTK4.o and all examples
 make test     # builds and runs automated GTK 4 tests
 ```
 
@@ -31,8 +31,8 @@ Run an example:
 ## Using in Your Own Strada Program
 
 ```strada
-use lib "/Users/mflickin/build/strada-ui/gtk4";
-use gtk4;
+use lib "/path/to/strada-ui/lib";
+use StradaGUI::GTK4;
 ```
 
 Compile with `pkg-config --cflags --libs gtk4`:

@@ -1,6 +1,7 @@
 use lib ".";
-use lib "..";
-use raylib;
+use lib "../lib";
+use lib "../../lib";
+use StradaGUI::Raylib;
 
 func spawn_burst(scalar $parts, num $x, num $y, int $r, int $g, int $b, int $cnt) void {
     for (my int $i = 0; $i < $cnt; $i = $i + 1) {
@@ -32,14 +33,14 @@ func reset_game(scalar $g, int $w, int $h) void {
 func main() int {
     my int $W = 900;
     my int $H = 640;
-    raylib::set_config_flags(raylib::FLAG_VSYNC_HINT());
-    raylib::init_window($W, $H, "Strada Starfighter (raylib)");
-    raylib::set_target_fps(60);
-    raylib::init_audio_device();
+    StradaGUI::Raylib::set_config_flags(StradaGUI::Raylib::FLAG_VSYNC_HINT());
+    StradaGUI::Raylib::init_window($W, $H, "Strada Starfighter (raylib)");
+    StradaGUI::Raylib::set_target_fps(60);
+    StradaGUI::Raylib::init_audio_device();
 
-    my int $sfx_laser = raylib::gen_beep_sound(860.0, 0.07, 0.25);
-    my int $sfx_boom  = raylib::gen_beep_sound(140.0, 0.16, 0.40);
-    my int $sfx_hit   = raylib::gen_beep_sound(220.0, 0.22, 0.45);
+    my int $sfx_laser = StradaGUI::Raylib::gen_beep_sound(860.0, 0.07, 0.25);
+    my int $sfx_boom  = StradaGUI::Raylib::gen_beep_sound(140.0, 0.16, 0.40);
+    my int $sfx_hit   = StradaGUI::Raylib::gen_beep_sound(220.0, 0.22, 0.45);
 
     my array @stars = ();
     my int $seed = 1337;
@@ -55,19 +56,19 @@ func main() int {
     my hash %g = ("hi" => 0);
     reset_game(\%g, $W, $H);
 
-    while (!raylib::window_should_close()) {
-        my num $dt = raylib::get_frame_time();
+    while (!StradaGUI::Raylib::window_should_close()) {
+        my num $dt = StradaGUI::Raylib::get_frame_time();
         if ($dt > 0.05) { $dt = 0.05; }
-        my int $sw = raylib::get_screen_width();
-        my int $sh = raylib::get_screen_height();
+        my int $sw = StradaGUI::Raylib::get_screen_width();
+        my int $sh = StradaGUI::Raylib::get_screen_height();
 
-        if (raylib::is_key_pressed(raylib::KEY_F()) || raylib::is_key_pressed(raylib::KEY_F11())) {
-            raylib::toggle_fullscreen();
+        if (StradaGUI::Raylib::is_key_pressed(StradaGUI::Raylib::KEY_F()) || StradaGUI::Raylib::is_key_pressed(StradaGUI::Raylib::KEY_F11())) {
+            StradaGUI::Raylib::toggle_fullscreen();
         }
-        if (raylib::is_key_pressed(raylib::KEY_P()) && $g{"over"} == 0) {
+        if (StradaGUI::Raylib::is_key_pressed(StradaGUI::Raylib::KEY_P()) && $g{"over"} == 0) {
             $g{"paused"} = $g{"paused"} ? 0 : 1;
         }
-        if (raylib::is_key_pressed(raylib::KEY_R()) && $g{"over"} != 0) {
+        if (StradaGUI::Raylib::is_key_pressed(StradaGUI::Raylib::KEY_R()) && $g{"over"} != 0) {
             reset_game(\%g, $sw, $sh);
         }
 
@@ -75,10 +76,10 @@ func main() int {
             my num $spd = 420.0;
             my num $px = $g{"px"};
             my num $py = $g{"py"};
-            if (raylib::is_key_down(raylib::KEY_LEFT()) || raylib::is_key_down(raylib::KEY_A())) { $px = $px - $spd * $dt; }
-            if (raylib::is_key_down(raylib::KEY_RIGHT()) || raylib::is_key_down(raylib::KEY_D())) { $px = $px + $spd * $dt; }
-            if (raylib::is_key_down(raylib::KEY_UP()) || raylib::is_key_down(raylib::KEY_W())) { $py = $py - $spd * $dt; }
-            if (raylib::is_key_down(raylib::KEY_DOWN()) || raylib::is_key_down(raylib::KEY_S())) { $py = $py + $spd * $dt; }
+            if (StradaGUI::Raylib::is_key_down(StradaGUI::Raylib::KEY_LEFT()) || StradaGUI::Raylib::is_key_down(StradaGUI::Raylib::KEY_A())) { $px = $px - $spd * $dt; }
+            if (StradaGUI::Raylib::is_key_down(StradaGUI::Raylib::KEY_RIGHT()) || StradaGUI::Raylib::is_key_down(StradaGUI::Raylib::KEY_D())) { $px = $px + $spd * $dt; }
+            if (StradaGUI::Raylib::is_key_down(StradaGUI::Raylib::KEY_UP()) || StradaGUI::Raylib::is_key_down(StradaGUI::Raylib::KEY_W())) { $py = $py - $spd * $dt; }
+            if (StradaGUI::Raylib::is_key_down(StradaGUI::Raylib::KEY_DOWN()) || StradaGUI::Raylib::is_key_down(StradaGUI::Raylib::KEY_S())) { $py = $py + $spd * $dt; }
             if ($px < 24.0) { $px = 24.0; }
             if ($px > (0.0 + $sw) - 24.0) { $px = (0.0 + $sw) - 24.0; }
             if ($py < 80.0) { $py = 80.0; }
@@ -87,11 +88,11 @@ func main() int {
             $g{"py"} = $py;
 
             $g{"cooldown"} = $g{"cooldown"} - $dt;
-            if ((raylib::is_key_down(raylib::KEY_SPACE()) || raylib::is_mouse_button_down(raylib::MOUSE_LEFT())) && $g{"cooldown"} <= 0.0) {
+            if ((StradaGUI::Raylib::is_key_down(StradaGUI::Raylib::KEY_SPACE()) || StradaGUI::Raylib::is_mouse_button_down(StradaGUI::Raylib::MOUSE_LEFT())) && $g{"cooldown"} <= 0.0) {
                 push(@{$g{"bullets"}}, { "x" => $px - 10.0, "y" => $py - 18.0 });
                 push(@{$g{"bullets"}}, { "x" => $px + 10.0, "y" => $py - 18.0 });
                 $g{"cooldown"} = 0.14;
-                raylib::play_sound($sfx_laser);
+                StradaGUI::Raylib::play_sound($sfx_laser);
             }
 
             for (my int $si = 0; $si < size(@stars); $si = $si + 1) {
@@ -122,14 +123,14 @@ func main() int {
                 for (my int $ei = 0; $ei < size($es); $ei = $ei + 1) {
                     my scalar $e = $es->[$ei];
                     if ($e->{"dead"}) { next; }
-                    if (raylib::check_collision_circles($b->{"x"}, $b->{"y"}, 5.0, $e->{"x"}, $e->{"y"}, $e->{"r"})) {
+                    if (StradaGUI::Raylib::check_collision_circles($b->{"x"}, $b->{"y"}, 5.0, $e->{"x"}, $e->{"y"}, $e->{"r"})) {
                         $e->{"dead"} = 1;
                         $hit = 1;
                         $g{"score"} = int($g{"score"}) + 100;
                         if (int($g{"score"}) > int($g{"hi"})) { $g{"hi"} = int($g{"score"}); }
                         $g{"wave"} = 1 + int(int($g{"score"}) / 1000);
                         spawn_burst($g{"parts"}, $e->{"x"}, $e->{"y"}, 251, 146, 60, 12);
-                        raylib::play_sound($sfx_boom);
+                        StradaGUI::Raylib::play_sound($sfx_boom);
                         break;
                     }
                 }
@@ -142,10 +143,10 @@ func main() int {
                 my scalar $e = $es->[$ei];
                 if ($e->{"dead"}) { next; }
                 $e->{"y"} = $e->{"y"} + $e->{"spd"} * $dt;
-                if (raylib::check_collision_circles($e->{"x"}, $e->{"y"}, $e->{"r"}, $px, $py, 18.0)) {
+                if (StradaGUI::Raylib::check_collision_circles($e->{"x"}, $e->{"y"}, $e->{"r"}, $px, $py, 18.0)) {
                     $g{"hp"} = int($g{"hp"}) - 1;
                     spawn_burst($g{"parts"}, $px, $py, 248, 113, 113, 18);
-                    raylib::play_sound($sfx_hit);
+                    StradaGUI::Raylib::play_sound($sfx_hit);
                     if (int($g{"hp"}) <= 0) { $g{"over"} = 1; }
                     next;
                 }
@@ -165,58 +166,58 @@ func main() int {
             $g{"parts"} = \@keep_p;
         }
 
-        raylib::begin_drawing();
-        raylib::clear_background(10, 15, 30, 255);
+        StradaGUI::Raylib::begin_drawing();
+        StradaGUI::Raylib::clear_background(10, 15, 30, 255);
 
         for (my int $si = 0; $si < size(@stars); $si = $si + 1) {
             my scalar $st = $stars[$si];
-            raylib::draw_circle(int($st->{"x"}), int($st->{"y"}), 0.0 + $st->{"sz"}, 148, 163, 184, 180);
+            StradaGUI::Raylib::draw_circle(int($st->{"x"}), int($st->{"y"}), 0.0 + $st->{"sz"}, 148, 163, 184, 180);
         }
 
         my scalar $ps = $g{"parts"};
         for (my int $pi = 0; $pi < size($ps); $pi = $pi + 1) {
             my scalar $pt = $ps->[$pi];
             my int $al = int(($pt->{"life"} / 0.45) * 255.0);
-            raylib::draw_circle(int($pt->{"x"}), int($pt->{"y"}), 3.2, int($pt->{"r"}), int($pt->{"g"}), int($pt->{"b"}), $al);
+            StradaGUI::Raylib::draw_circle(int($pt->{"x"}), int($pt->{"y"}), 3.2, int($pt->{"r"}), int($pt->{"g"}), int($pt->{"b"}), $al);
         }
 
         my scalar $bs = $g{"bullets"};
         for (my int $bi = 0; $bi < size($bs); $bi = $bi + 1) {
             my scalar $b = $bs->[$bi];
-            raylib::draw_rectangle(int($b->{"x"}) - 2, int($b->{"y"}) - 8, 4, 14, 56, 189, 248, 255);
+            StradaGUI::Raylib::draw_rectangle(int($b->{"x"}) - 2, int($b->{"y"}) - 8, 4, 14, 56, 189, 248, 255);
         }
 
         my scalar $es = $g{"enemies"};
         for (my int $ei = 0; $ei < size($es); $ei = $ei + 1) {
             my scalar $e = $es->[$ei];
-            raylib::draw_poly($e->{"x"}, $e->{"y"}, 6, $e->{"r"}, raylib::get_time() * 90.0, 244, 63, 94, 255);
-            raylib::draw_circle(int($e->{"x"}), int($e->{"y"}), 7.0, 253, 186, 116, 255);
+            StradaGUI::Raylib::draw_poly($e->{"x"}, $e->{"y"}, 6, $e->{"r"}, StradaGUI::Raylib::get_time() * 90.0, 244, 63, 94, 255);
+            StradaGUI::Raylib::draw_circle(int($e->{"x"}), int($e->{"y"}), 7.0, 253, 186, 116, 255);
         }
 
         if ($g{"over"} == 0) {
             my num $px = $g{"px"};
             my num $py = $g{"py"};
-            raylib::draw_triangle($px, $py - 22.0, $px - 18.0, $py + 16.0, $px + 18.0, $py + 16.0, 45, 212, 191, 255);
-            raylib::draw_circle(int($px), int($py + 2.0), 5.0, 224, 242, 254, 255);
+            StradaGUI::Raylib::draw_triangle($px, $py - 22.0, $px - 18.0, $py + 16.0, $px + 18.0, $py + 16.0, 45, 212, 191, 255);
+            StradaGUI::Raylib::draw_circle(int($px), int($py + 2.0), 5.0, 224, 242, 254, 255);
         }
 
-        raylib::draw_text("SCORE " . $g{"score"} . "   WAVE " . $g{"wave"} . "   BEST " . $g{"hi"}, 18, 14, 22, 226, 232, 240, 255);
+        StradaGUI::Raylib::draw_text("SCORE " . $g{"score"} . "   WAVE " . $g{"wave"} . "   BEST " . $g{"hi"}, 18, 14, 22, 226, 232, 240, 255);
         for (my int $li = 0; $li < int($g{"hp"}); $li = $li + 1) {
-            raylib::draw_circle($sw - 28 - ($li * 26), 24, 9.0, 74, 222, 128, 255);
+            StradaGUI::Raylib::draw_circle($sw - 28 - ($li * 26), 24, 9.0, 74, 222, 128, 255);
         }
-        raylib::draw_text("WASD/Arrows: Move  |  Space/Click: Fire  |  P: Pause  |  F: Fullscreen", 18, $sh - 26, 15, 148, 163, 184, 220);
+        StradaGUI::Raylib::draw_text("WASD/Arrows: Move  |  Space/Click: Fire  |  P: Pause  |  F: Fullscreen", 18, $sh - 26, 15, 148, 163, 184, 220);
 
         if ($g{"paused"} != 0) {
-            raylib::draw_text("PAUSED", int($sw / 2) - 70, int($sh / 2) - 24, 36, 251, 191, 36, 255);
+            StradaGUI::Raylib::draw_text("PAUSED", int($sw / 2) - 70, int($sh / 2) - 24, 36, 251, 191, 36, 255);
         }
         if ($g{"over"} != 0) {
-            raylib::draw_text("GAME OVER", int($sw / 2) - 125, int($sh / 2) - 40, 42, 248, 113, 113, 255);
-            raylib::draw_text("Press R to Play Again", int($sw / 2) - 110, int($sh / 2) + 18, 20, 226, 232, 240, 255);
+            StradaGUI::Raylib::draw_text("GAME OVER", int($sw / 2) - 125, int($sh / 2) - 40, 42, 248, 113, 113, 255);
+            StradaGUI::Raylib::draw_text("Press R to Play Again", int($sw / 2) - 110, int($sh / 2) + 18, 20, 226, 232, 240, 255);
         }
-        raylib::end_drawing();
+        StradaGUI::Raylib::end_drawing();
     }
 
-    raylib::close_audio_device();
-    raylib::close_window();
+    StradaGUI::Raylib::close_audio_device();
+    StradaGUI::Raylib::close_window();
     return 0;
 }

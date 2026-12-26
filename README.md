@@ -13,6 +13,32 @@ Cross-platform desktop, game & mobile UI bindings for the [Strada](https://githu
 | [`raylib/`](raylib/README.md) | **raylib** | OpenGL / Metal (macOS), X11/Wayland (Linux), Win32 (Windows) | 2D/3D hardware-accelerated games, custom shaders, models, audio & render targets |
 | [`mobile/`](mobile/README.md) | **iOS & Android** | SwiftUI/WKWebView (iOS), Kotlin/WebView+JNI (Android) | AOT-compiled native mobile apps sharing Strada logic & WebView UI |
 
+## Modules
+
+| Module | Source | How to get it |
+|--------|--------|---------------|
+| `StradaGUI` | `lib/StradaGUI.strada` (GTK 4), `stradagui/backends/libui/StradaGUI.strada` (libui) | pacco installs the GTK 4 version; the same program runs with either |
+| `StradaGUI::GTK4` | `lib/StradaGUI/GTK4.strada` | pacco, or `-L lib` |
+| `StradaGUI::Raylib` | `lib/StradaGUI/Raylib.strada` | pacco, or `-L lib` |
+| `StradaGUI::LibUI` | `libui/StradaGUI/LibUI.strada` | from this repository: its Makefile builds libui-ng |
+| `StradaGUI::WebView` | `webview/StradaGUI/WebView.strada` | from this repository: its Makefile builds webview |
+
+Before this layout the modules were called `gtk4`, `raylib`, `libui` and
+`WebView`. The functions are the same: replace `use gtk4;` with
+`use StradaGUI::GTK4;` and `gtk4::` with `StradaGUI::GTK4::`, and so on.
+`use StradaGUI;` did not change.
+
+### With pacco
+
+```bash
+pacco add strada-ui
+strada -L pacco_modules $(pkg-config --cflags gtk4) app.strada -o app $(pkg-config --libs gtk4)
+strada -L pacco_modules $(pkg-config --cflags raylib) game.strada -o game $(pkg-config --libs raylib)
+```
+
+pacco installs only the Strada modules. GTK 4 and raylib themselves come from
+the system (`apt install libgtk-4-dev`, `brew install gtk4 raylib`, ...).
+
 ## Key Capabilities Across Toolkits
 
 - **`webview/`**: `WKUIDelegate` JS dialogs (`alert`/`confirm`/`prompt`/`runOpenPanel`), `on_closing` veto delegate, file drag-and-drop, OS shell helpers (clipboard, filtered/multi/folder dialogs, system tray, notifications, dark mode + change callback, `open_url`, `reveal_in_file_manager`), window geometry/state (`set_position`/`get_position`/`get_size`/`center`/`minimize`/`maximize`), and a built-in tokenized in-memory loopback asset server (`register_asset`, `register_asset_file`, `start_asset_server`, `asset_url`, `stop_asset_server`).

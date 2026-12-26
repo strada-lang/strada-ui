@@ -58,27 +58,29 @@ else
 endif
 	$(AR) rcs $(WEBVIEW_A) build/webview.o build/webview_menu.o
 
-# Build sibling WebView.o so programs using `use WebView;` link cleanly
-lib: WebView.o
+# Build sibling WebView.o so programs using `use StradaGUI::WebView;` link cleanly
+MODULE = StradaGUI/WebView
 
-WebView.o: WebView.strada $(WEBVIEW_A)
-	$(STRADA) -M $(WEBVIEW_CFLAGS) WebView.strada
+lib: $(MODULE).o
+
+$(MODULE).o: $(MODULE).strada $(WEBVIEW_A)
+	$(STRADA) -M $(WEBVIEW_CFLAGS) $< -o $@
 
 examples: $(EXAMPLES)
 
-examples/hello$(EXE_EXT): examples/hello.strada WebView.o $(WEBVIEW_A)
-	$(STRADA) $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
+examples/hello$(EXE_EXT): examples/hello.strada $(MODULE).o $(WEBVIEW_A)
+	$(STRADA) -L . $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
 
-examples/notes$(EXE_EXT): examples/notes.strada WebView.o $(WEBVIEW_A)
-	$(STRADA) $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
+examples/notes$(EXE_EXT): examples/notes.strada $(MODULE).o $(WEBVIEW_A)
+	$(STRADA) -L . $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
 
-examples/arcade$(EXE_EXT): examples/arcade.strada WebView.o $(WEBVIEW_A)
-	$(STRADA) $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
+examples/arcade$(EXE_EXT): examples/arcade.strada $(MODULE).o $(WEBVIEW_A)
+	$(STRADA) -L . $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
 
 tests: $(TESTS)
 
-t/test_webview$(EXE_EXT): t/test_webview.strada WebView.o $(WEBVIEW_A)
-	$(STRADA) $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
+t/test_webview$(EXE_EXT): t/test_webview.strada $(MODULE).o $(WEBVIEW_A)
+	$(STRADA) -L . $(WEBVIEW_CFLAGS) $< -o $@ $(WEBVIEW_LDFLAGS)
 
 test: t/test_webview$(EXE_EXT)
 	./t/test_webview$(EXE_EXT)
@@ -88,7 +90,7 @@ flags:
 	@echo "LDFLAGS: $(WEBVIEW_LDFLAGS)"
 
 clean:
-	rm -f WebView.o WebView.so WebView.c $(EXAMPLES) $(TESTS)
+	rm -f $(MODULE).o $(EXAMPLES) $(TESTS)
 	rm -f examples/*.c t/*.c
 
 distclean: clean

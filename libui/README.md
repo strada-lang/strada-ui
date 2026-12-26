@@ -1,4 +1,4 @@
-# Strada `libui` Bindings (`libui-ng`)
+# `StradaGUI::LibUI`: libui-ng for Strada
 
 Cross-platform native GUI bindings for Strada backed by [libui-ng](https://github.com/libui-ng/libui-ng):
 - **macOS:** Native Cocoa / AppKit
@@ -18,7 +18,7 @@ Cross-platform native GUI bindings for Strada backed by [libui-ng](https://githu
 ## Building & Testing
 
 ```bash
-make          # builds vendor/libui-ng, libui.o, and all examples
+make          # builds vendor/libui-ng, StradaGUI/LibUI.o, and all examples
 make test     # builds and runs automated smoke tests
 ```
 
@@ -32,17 +32,17 @@ Run an example:
 ## Using in Your Own Strada Program
 
 ```strada
-use lib "/Users/mflickin/build/strada-ui/libui";
-use libui;
+use lib "/path/to/strada-ui/libui";
+use StradaGUI::LibUI;
 ```
 
 Compile using the flags shown by `make flags`:
 
 ```bash
 # macOS
-strada -I/Users/mflickin/build/strada-ui/libui/vendor/libui-ng \
+strada -I/path/to/strada-ui/libui/vendor/libui-ng \
     myapp.strada -o myapp \
-    /Users/mflickin/build/strada-ui/libui/vendor/libui-ng/build/meson-out/libui.a \
+    /path/to/strada-ui/libui/vendor/libui-ng/build/meson-out/libui.a \
     -Wl,-framework,Foundation -Wl,-framework,AppKit -lobjc
 
 # Linux

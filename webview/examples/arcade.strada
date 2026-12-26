@@ -1,16 +1,16 @@
 use lib ".";
 use lib "..";
-use WebView;
+use StradaGUI::WebView;
 use JSON;
 
 func main() int {
-    my int $w = WebView::create(0);
-    WebView::set_title($w, "Strada Neon Asteroids (WebView GPU Canvas + WebAudio)");
-    WebView::set_size($w, 920, 660, WebView::HINT_NONE());
+    my int $w = StradaGUI::WebView::create(0);
+    StradaGUI::WebView::set_title($w, "Strada Neon Asteroids (WebView GPU Canvas + WebAudio)");
+    StradaGUI::WebView::set_size($w, 920, 660, StradaGUI::WebView::HINT_NONE());
 
     my hash %scores = ("best" => 0, "games" => 0);
 
-    WebView::bind_sync($w, "record_score", func (str $req) str {
+    StradaGUI::WebView::bind_sync($w, "record_score", func (str $req) str {
         my scalar $a = JSON::decode($req);
         my int $s = (defined($a) && size($a) > 0) ? int($a->[0]) : 0;
         $scores{"games"} = int($scores{"games"}) + 1;
@@ -18,9 +18,9 @@ func main() int {
         return JSON::encode({ "best" => int($scores{"best"}), "games" => int($scores{"games"}) });
     });
 
-    WebView::bind_sync($w, "toggle_fs", func (str $req) str {
-        my int $cur = WebView::is_fullscreen($w);
-        WebView::set_fullscreen($w, $cur ? 0 : 1);
+    StradaGUI::WebView::bind_sync($w, "toggle_fs", func (str $req) str {
+        my int $cur = StradaGUI::WebView::is_fullscreen($w);
+        StradaGUI::WebView::set_fullscreen($w, $cur ? 0 : 1);
         return JSON::encode({ "fullscreen" => ($cur ? 0 : 1) });
     });
 
@@ -32,12 +32,12 @@ func main() int {
             { "label" => "Quit", "type" => "quit", "shortcut" => "Cmd+Q" }
         ] }
     );
-    WebView::set_menu($w, "Strada Arcade", \@menus, func (str $act) void {
+    StradaGUI::WebView::set_menu($w, "Strada Arcade", \@menus, func (str $act) void {
         if ($act eq "game.new") {
-            WebView::eval($w, "if (window.resetAsteroids) window.resetAsteroids();");
+            StradaGUI::WebView::eval($w, "if (window.resetAsteroids) window.resetAsteroids();");
         } elsif ($act eq "game.fs") {
-            my int $cur = WebView::is_fullscreen($w);
-            WebView::set_fullscreen($w, $cur ? 0 : 1);
+            my int $cur = StradaGUI::WebView::is_fullscreen($w);
+            StradaGUI::WebView::set_fullscreen($w, $cur ? 0 : 1);
         }
     });
 
@@ -75,9 +75,9 @@ func main() int {
         "cx.restore();document.getElementById('sc').textContent='SCORE: '+g.score+' · LIVES: '+g.lives+' · WAVE: '+g.wave;}requestAnimationFrame(step);" .
         "</script></body></html>";
 
-    WebView::set_html($w, $html);
-    WebView::dispatch($w, func (int $wv) void { WebView::activate($wv); });
-    WebView::run($w);
-    WebView::destroy($w);
+    StradaGUI::WebView::set_html($w, $html);
+    StradaGUI::WebView::dispatch($w, func (int $wv) void { StradaGUI::WebView::activate($wv); });
+    StradaGUI::WebView::run($w);
+    StradaGUI::WebView::destroy($w);
     return 0;
 }

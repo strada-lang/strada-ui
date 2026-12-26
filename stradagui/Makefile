@@ -28,6 +28,12 @@ endif
 
 GTK4_CFLAGS := $(shell $(PKG_CONFIG) --cflags gtk4 2>/dev/null)
 GTK4_LIBS   := $(shell $(PKG_CONFIG) --libs gtk4 2>/dev/null | sed -E 's/-framework[[:space:]]+([^[:space:]]+)/-Wl,-framework,\1/g')
+# ../lib/StradaGUI/GTK4.o may be built with WebKitGTK by either Makefile
+HAS_WEBKIT6 := $(shell $(PKG_CONFIG) --exists webkitgtk-6.0 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_WEBKIT6),1)
+    GTK4_CFLAGS += -DSGTK_HAS_WEBKIT6 $(shell $(PKG_CONFIG) --cflags webkitgtk-6.0 2>/dev/null)
+    GTK4_LIBS   += $(shell $(PKG_CONFIG) --libs webkitgtk-6.0 2>/dev/null)
+endif
 HAS_GTK4    := $(shell $(PKG_CONFIG) --exists gtk4 && echo 1 || echo 0)
 
 .PHONY: all lib lib-libui lib-gtk4 test test-libui test-gtk4 demo clean
@@ -40,18 +46,18 @@ lib: lib-gtk4
 endif
 
 lib-libui: backends/libui/StradaGUI.o
-backends/libui/StradaGUI.o: backends/libui/StradaGUI.strada ../libui/libui.o
+backends/libui/StradaGUI.o: backends/libui/StradaGUI.strada ../libui/StradaGUI/LibUI.o
 	$(STRADA) -M -L ../libui $(LIBUI_CFLAGS) backends/libui/StradaGUI.strada -o backends/libui/StradaGUI.o
 
-lib-gtk4: backends/gtk4/StradaGUI.o
-backends/gtk4/StradaGUI.o: backends/gtk4/StradaGUI.strada ../gtk4/gtk4.o
-	$(STRADA) -M -L ../gtk4 $(GTK4_CFLAGS) backends/gtk4/StradaGUI.strada -o backends/gtk4/StradaGUI.o
+lib-gtk4: ../lib/StradaGUI.o
+../lib/StradaGUI.o: ../lib/StradaGUI.strada ../lib/StradaGUI/GTK4.o
+	$(STRADA) -M -L ../lib $(GTK4_CFLAGS) ../lib/StradaGUI.strada -o ../lib/StradaGUI.o
 
-t/test_stradagui_libui$(EXE_EXT): t/test_stradagui.strada backends/libui/StradaGUI.o ../libui/libui.o
+t/test_stradagui_libui$(EXE_EXT): t/test_stradagui.strada backends/libui/StradaGUI.o ../libui/StradaGUI/LibUI.o
 	$(STRADA) -L backends/libui -L ../libui $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
 
-t/test_stradagui_gtk4$(EXE_EXT): t/test_stradagui.strada backends/gtk4/StradaGUI.o ../gtk4/gtk4.o
-	$(STRADA) -L backends/gtk4 -L ../gtk4 $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
+t/test_stradagui_gtk4$(EXE_EXT): t/test_stradagui.strada ../lib/StradaGUI.o ../lib/StradaGUI/GTK4.o
+	$(STRADA) -L ../lib $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
 
 test-libui: t/test_stradagui_libui$(EXE_EXT)
 	./t/test_stradagui_libui$(EXE_EXT)
@@ -70,14 +76,14 @@ else
 demo: examples/demo_libui$(EXE_EXT)
 endif
 
-examples/demo_libui$(EXE_EXT): examples/demo.strada backends/libui/StradaGUI.o ../libui/libui.o
+examples/demo_libui$(EXE_EXT): examples/demo.strada backends/libui/StradaGUI.o ../libui/StradaGUI/LibUI.o
 	$(STRADA) -L backends/libui -L ../libui $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
 
-examples/demo_gtk4$(EXE_EXT): examples/demo.strada backends/gtk4/StradaGUI.o ../gtk4/gtk4.o
-	$(STRADA) -L backends/gtk4 -L ../gtk4 $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
+examples/demo_gtk4$(EXE_EXT): examples/demo.strada ../lib/StradaGUI.o ../lib/StradaGUI/GTK4.o
+	$(STRADA) -L ../lib $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
 
 clean:
 	rm -f backends/libui/StradaGUI.o backends/libui/StradaGUI.c \
-	      backends/gtk4/StradaGUI.o backends/gtk4/StradaGUI.c \
+	      ../lib/StradaGUI.o ../lib/StradaGUI.c \
 	      t/test_stradagui_libui$(EXE_EXT) t/test_stradagui_gtk4$(EXE_EXT) t/*.c \
 	      examples/demo_libui$(EXE_EXT) examples/demo_gtk4$(EXE_EXT) examples/*.c

@@ -1,35 +1,35 @@
 =head1 NAME
 
-WebView - Cross-platform native WebView bindings (webview/webview) for Strada
+StradaGUI::WebView - Cross-platform native WebView bindings (webview/webview) for Strada
 
 =head1 SYNOPSIS
 
     use lib "/path/to/strada-ui/webview";
-    use WebView;
+    use StradaGUI::WebView;
 
     func main() int {
-        my int $w = WebView::create(1);
-        WebView::set_title($w, "Hello Strada + WebView");
-        WebView::set_size($w, 600, 400, WebView::HINT_NONE());
+        my int $w = StradaGUI::WebView::create(1);
+        StradaGUI::WebView::set_title($w, "Hello Strada + WebView");
+        StradaGUI::WebView::set_size($w, 600, 400, StradaGUI::WebView::HINT_NONE());
 
         my hash %state = ("count" => 0);
-        WebView::bind_sync($w, "increment", func (str $req) str {
+        StradaGUI::WebView::bind_sync($w, "increment", func (str $req) str {
             $state{"count"} = $state{"count"} + 1;
             return "" . $state{"count"};
         });
 
-        WebView::set_html($w, "<h1>Hello from Strada!</h1>
+        StradaGUI::WebView::set_html($w, "<h1>Hello from Strada!</h1>
             <button onclick='increment().then(n => document.getElementById(\"c\").textContent = n)'>Click</button>
             <span id='c'>0</span>");
 
-        WebView::run($w);
-        WebView::destroy($w);
+        StradaGUI::WebView::run($w);
+        StradaGUI::WebView::destroy($w);
         return 0;
     }
 
 =head1 DESCRIPTION
 
-B<WebView> provides Strada bindings to B<webview/webview>, opening a native
+B<StradaGUI::WebView> provides Strada bindings to B<webview/webview>, opening a native
 desktop window hosting the OS's built-in browser engine (no Electron/Chromium
 bundle required):
 
@@ -49,7 +49,7 @@ hashes and arrays are shared. Store mutable state in a hash
 
 =cut
 
-package WebView;
+package StradaGUI::WebView;
 version "1.0.0";
 
 __C__ {
@@ -787,7 +787,7 @@ func eval(int $w, str $js) int {
 # JavaScript <-> Strada RPC Bindings
 # ============================================================================
 
-# Async binding: callback receives ($id, $req_json) and calls WebView::return_result(...)
+# Async binding: callback receives ($id, $req_json) and calls StradaGUI::WebView::return_result(...)
 func bind(int $w, str $name, scalar $cb) int {
     my int $ret = -2;
     __C__ {
@@ -976,7 +976,7 @@ func set_menu(int $w, str $app_name, scalar $menus, scalar $cb) void {
                 if ($itype eq "about" && length($act) == 0) { $act = "std:about"; }
                 if (length($act) == 0) { $act = $mtitle . "." . $label; }
                 my str $sc = exists($it, "shortcut") && defined($it->{"shortcut"}) ? ("" . $it->{"shortcut"}) : "";
-                my scalar $parsed = WebView::_parse_shortcut($sc);
+                my scalar $parsed = StradaGUI::WebView::_parse_shortcut($sc);
                 my str $ke = "" . $parsed->{"key"};
                 my int $mods = int($parsed->{"mods"});
                 __C__ {

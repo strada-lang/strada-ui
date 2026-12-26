@@ -1,6 +1,6 @@
 use lib ".";
 use lib "..";
-use WebView;
+use StradaGUI::WebView;
 
 our int $passed = 0;
 our int $failed = 0;
@@ -17,48 +17,48 @@ func ok(int $cond, str $msg) void {
 
 func main() int {
     # Version metadata
-    my scalar $ver = WebView::version();
-    ok(defined($ver) && length($ver->{"version_number"}) > 0, "WebView::version returns version info (" . WebView::version_string() . ")");
+    my scalar $ver = StradaGUI::WebView::version();
+    ok(defined($ver) && length($ver->{"version_number"}) > 0, "StradaGUI::WebView::version returns version info (" . StradaGUI::WebView::version_string() . ")");
 
     # JSON quoting helper
-    ok(WebView::json_quote("a\"b\nc") eq "\"a\\\"b\\nc\"", "json_quote escapes quotes and newlines");
+    ok(StradaGUI::WebView::json_quote("a\"b\nc") eq "\"a\\\"b\\nc\"", "json_quote escapes quotes and newlines");
 
     # Create webview
-    my int $w = WebView::create(0);
-    ok($w != 0, "WebView::create returns non-zero handle");
-    ok(WebView::get_window($w) != 0, "WebView::get_window returns native window handle");
-    ok(WebView::get_native_handle($w, WebView::HANDLE_UI_WINDOW()) != 0, "get_native_handle(UI_WINDOW) returns non-zero");
+    my int $w = StradaGUI::WebView::create(0);
+    ok($w != 0, "StradaGUI::WebView::create returns non-zero handle");
+    ok(StradaGUI::WebView::get_window($w) != 0, "StradaGUI::WebView::get_window returns native window handle");
+    ok(StradaGUI::WebView::get_native_handle($w, StradaGUI::WebView::HANDLE_UI_WINDOW()) != 0, "get_native_handle(UI_WINDOW) returns non-zero");
 
     # Title, size, init_js, html
-    ok(WebView::set_title($w, "WebView Test") == WebView::ERROR_OK(), "set_title succeeded");
-    ok(WebView::set_size($w, 400, 300, WebView::HINT_NONE()) == WebView::ERROR_OK(), "set_size succeeded");
-    ok(WebView::init_js($w, "window.__strada_test = 1;") == WebView::ERROR_OK(), "init_js succeeded");
-    ok(WebView::set_html($w, "<h1>Test</h1>") == WebView::ERROR_OK(), "set_html succeeded");
+    ok(StradaGUI::WebView::set_title($w, "WebView Test") == StradaGUI::WebView::ERROR_OK(), "set_title succeeded");
+    ok(StradaGUI::WebView::set_size($w, 400, 300, StradaGUI::WebView::HINT_NONE()) == StradaGUI::WebView::ERROR_OK(), "set_size succeeded");
+    ok(StradaGUI::WebView::init_js($w, "window.__strada_test = 1;") == StradaGUI::WebView::ERROR_OK(), "init_js succeeded");
+    ok(StradaGUI::WebView::set_html($w, "<h1>Test</h1>") == StradaGUI::WebView::ERROR_OK(), "set_html succeeded");
 
     # JS bindings: bind, duplicate detection, unbind, bind_sync
-    my int $rc1 = WebView::bind($w, "asyncFn", func (str $id, str $req) void {
-        WebView::return_result($w, $id, 0, "42");
+    my int $rc1 = StradaGUI::WebView::bind($w, "asyncFn", func (str $id, str $req) void {
+        StradaGUI::WebView::return_result($w, $id, 0, "42");
     });
-    ok($rc1 == WebView::ERROR_OK(), "bind succeeded");
+    ok($rc1 == StradaGUI::WebView::ERROR_OK(), "bind succeeded");
 
-    my int $rc_dup = WebView::bind($w, "asyncFn", func (str $id, str $req) void {});
-    ok($rc_dup == WebView::ERROR_DUPLICATE(), "duplicate bind returns ERROR_DUPLICATE");
+    my int $rc_dup = StradaGUI::WebView::bind($w, "asyncFn", func (str $id, str $req) void {});
+    ok($rc_dup == StradaGUI::WebView::ERROR_DUPLICATE(), "duplicate bind returns ERROR_DUPLICATE");
 
-    ok(WebView::unbind($w, "asyncFn") == WebView::ERROR_OK(), "unbind succeeded");
-    ok(WebView::unbind($w, "nonexistent") == WebView::ERROR_NOT_FOUND(), "unbind missing returns ERROR_NOT_FOUND");
+    ok(StradaGUI::WebView::unbind($w, "asyncFn") == StradaGUI::WebView::ERROR_OK(), "unbind succeeded");
+    ok(StradaGUI::WebView::unbind($w, "nonexistent") == StradaGUI::WebView::ERROR_NOT_FOUND(), "unbind missing returns ERROR_NOT_FOUND");
 
-    ok(WebView::bind_sync($w, "syncFn", func (str $req) str {
+    ok(StradaGUI::WebView::bind_sync($w, "syncFn", func (str $req) str {
         return "true";
-    }) == WebView::ERROR_OK(), "bind_sync succeeded");
+    }) == StradaGUI::WebView::ERROR_OK(), "bind_sync succeeded");
 
     # Shortcut parser (must split on escaped '\+', not invalid '+' regex)
-    my scalar $sc_c = WebView::_parse_shortcut("Cmd+C");
+    my scalar $sc_c = StradaGUI::WebView::_parse_shortcut("Cmd+C");
     ok("" . $sc_c->{"key"} eq "c" && int($sc_c->{"mods"}) == 1, "_parse_shortcut Cmd+C => key c, mods 1");
-    my scalar $sc_v = WebView::_parse_shortcut("Cmd+V");
+    my scalar $sc_v = StradaGUI::WebView::_parse_shortcut("Cmd+V");
     ok("" . $sc_v->{"key"} eq "v" && int($sc_v->{"mods"}) == 1, "_parse_shortcut Cmd+V => key v, mods 1");
-    my scalar $sc_z = WebView::_parse_shortcut("Shift+Cmd+Z");
+    my scalar $sc_z = StradaGUI::WebView::_parse_shortcut("Shift+Cmd+Z");
     ok("" . $sc_z->{"key"} eq "z" && int($sc_z->{"mods"}) == 3, "_parse_shortcut Shift+Cmd+Z => key z, mods 3");
-    my scalar $sc_f12 = WebView::_parse_shortcut("Opt+F12");
+    my scalar $sc_f12 = StradaGUI::WebView::_parse_shortcut("Opt+F12");
     ok("" . $sc_f12->{"key"} eq "f12" && int($sc_f12->{"mods"}) == 4, "_parse_shortcut Opt+F12 => key f12, mods 4");
 
     # Native macOS menu bar & activation (no-op stubs on non-macOS)
@@ -72,64 +72,64 @@ func main() int {
             { "label" => "Copy", "action" => "std:copy", "shortcut" => "Cmd+C" }
         ] }
     );
-    WebView::set_menu($w, "WebView Test", \@menus, func (str $act) void {});
-    WebView::activate($w);
-    WebView::set_fullscreen($w, 0);
-    ok(WebView::is_fullscreen($w) == 0, "WebView::is_fullscreen reports windowed state cleanly");
-    ok(WebView::set_icon($w, "/nonexistent/icon.png") == 0, "WebView::set_icon returns 0 for missing file");
-    ok(1, "WebView::set_menu and WebView::activate succeeded");
+    StradaGUI::WebView::set_menu($w, "WebView Test", \@menus, func (str $act) void {});
+    StradaGUI::WebView::activate($w);
+    StradaGUI::WebView::set_fullscreen($w, 0);
+    ok(StradaGUI::WebView::is_fullscreen($w) == 0, "StradaGUI::WebView::is_fullscreen reports windowed state cleanly");
+    ok(StradaGUI::WebView::set_icon($w, "/nonexistent/icon.png") == 0, "StradaGUI::WebView::set_icon returns 0 for missing file");
+    ok(1, "StradaGUI::WebView::set_menu and StradaGUI::WebView::activate succeeded");
 
     # Dispatch + run + terminate round-trip
     my hash %state = ("dispatched" => 0);
-    my int $rc_disp = WebView::dispatch($w, func (int $wv) void {
+    my int $rc_disp = StradaGUI::WebView::dispatch($w, func (int $wv) void {
         $state{"dispatched"} = 1;
-        WebView::eval($wv, "void(0);");
-        WebView::terminate($wv);
+        StradaGUI::WebView::eval($wv, "void(0);");
+        StradaGUI::WebView::terminate($wv);
     });
-    ok($rc_disp == WebView::ERROR_OK(), "dispatch scheduled closure");
+    ok($rc_disp == StradaGUI::WebView::ERROR_OK(), "dispatch scheduled closure");
 
-    ok(WebView::run($w) == WebView::ERROR_OK(), "WebView::run exited cleanly after terminate");
+    ok(StradaGUI::WebView::run($w) == StradaGUI::WebView::ERROR_OK(), "StradaGUI::WebView::run exited cleanly after terminate");
     ok($state{"dispatched"} == 1, "dispatch closure executed inside event loop");
 
     # Window delegate, file-drop registration & geometry APIs
-    ok(WebView::on_closing($w, func (int $wv) int { return 1; }) == 1, "on_closing registered cleanly");
-    ok(WebView::on_file_drop($w, func (str $paths) void {}) == 1, "on_file_drop registered cleanly");
-    ok(WebView::on_file_drop($w, undef) == 1, "on_file_drop cleared cleanly");
-    WebView::set_position($w, 120, 140);
-    my scalar $pos = WebView::get_position($w);
-    my scalar $sz = WebView::get_size($w);
+    ok(StradaGUI::WebView::on_closing($w, func (int $wv) int { return 1; }) == 1, "on_closing registered cleanly");
+    ok(StradaGUI::WebView::on_file_drop($w, func (str $paths) void {}) == 1, "on_file_drop registered cleanly");
+    ok(StradaGUI::WebView::on_file_drop($w, undef) == 1, "on_file_drop cleared cleanly");
+    StradaGUI::WebView::set_position($w, 120, 140);
+    my scalar $pos = StradaGUI::WebView::get_position($w);
+    my scalar $sz = StradaGUI::WebView::get_size($w);
     ok(defined($pos) && defined($sz) && int($sz->{"width"}) > 0, "get_position/get_size return geometry");
-    WebView::center($w);
+    StradaGUI::WebView::center($w);
 
     # OS shell helpers (non-blocking)
-    my int $dm = WebView::is_dark_mode();
+    my int $dm = StradaGUI::WebView::is_dark_mode();
     ok($dm == 0 || $dm == 1, "is_dark_mode returns boolean");
-    my str $clip_orig = WebView::clipboard_get_text();
+    my str $clip_orig = StradaGUI::WebView::clipboard_get_text();
     my str $clip_tok = "strada-ui-webview-test-123";
-    ok(WebView::clipboard_set_text($clip_tok) == 1, "clipboard_set_text succeeded");
-    ok(WebView::clipboard_get_text() eq $clip_tok, "clipboard_get_text round-tripped");
-    WebView::clipboard_set_text($clip_orig);
+    ok(StradaGUI::WebView::clipboard_set_text($clip_tok) == 1, "clipboard_set_text succeeded");
+    ok(StradaGUI::WebView::clipboard_get_text() eq $clip_tok, "clipboard_get_text round-tripped");
+    StradaGUI::WebView::clipboard_set_text($clip_orig);
 
-    my int $tid = WebView::tray_create("SWV", "Strada WebView Test", func (int $id) void {});
+    my int $tid = StradaGUI::WebView::tray_create("SWV", "Strada WebView Test", func (int $id) void {});
     ok($tid > 0, "tray_create returned handle");
-    ok(WebView::tray_set_title($tid, "SWV2") == 1, "tray_set_title succeeded");
-    ok(WebView::tray_destroy($tid) == 1, "tray_destroy succeeded");
+    ok(StradaGUI::WebView::tray_set_title($tid, "SWV2") == 1, "tray_set_title succeeded");
+    ok(StradaGUI::WebView::tray_destroy($tid) == 1, "tray_destroy succeeded");
 
     # In-memory loopback asset server
-    WebView::register_asset("/hello.txt", "text/plain", "hello-from-ram");
-    my int $aport = WebView::start_asset_server();
+    StradaGUI::WebView::register_asset("/hello.txt", "text/plain", "hello-from-ram");
+    my int $aport = StradaGUI::WebView::start_asset_server();
     ok($aport > 0, "start_asset_server bound ephemeral loopback port " . $aport);
-    my str $aurl = WebView::asset_url("/hello.txt");
+    my str $aurl = StradaGUI::WebView::asset_url("/hello.txt");
     ok(length($aurl) > 0, "asset_url returned tokenized URL");
     my str $body = core::qx("curl -sf --max-time 3 '" . $aurl . "'");
     ok($body eq "hello-from-ram", "asset server served registered asset over HTTP 200");
     my str $bad = core::qx("curl -s -o /dev/null -w '%{http_code}' --max-time 3 'http://127.0.0.1:" . $aport . "/badtoken/hello.txt'");
     ok($bad eq "403", "asset server rejected wrong token with 403");
-    WebView::clear_assets();
-    WebView::stop_asset_server();
-    ok(WebView::asset_url("/hello.txt") eq "", "asset_url empty after stop_asset_server");
+    StradaGUI::WebView::clear_assets();
+    StradaGUI::WebView::stop_asset_server();
+    ok(StradaGUI::WebView::asset_url("/hello.txt") eq "", "asset_url empty after stop_asset_server");
 
-    ok(WebView::destroy($w) == WebView::ERROR_OK(), "WebView::destroy succeeded");
+    ok(StradaGUI::WebView::destroy($w) == StradaGUI::WebView::ERROR_OK(), "StradaGUI::WebView::destroy succeeded");
 
     say("1.." . ($passed + $failed));
     if ($failed > 0) {

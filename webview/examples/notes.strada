@@ -1,16 +1,16 @@
 use lib ".";
 use lib "..";
-use WebView;
+use StradaGUI::WebView;
 use JSON;
 
 func main() int {
-    my int $w = WebView::create(1);
+    my int $w = StradaGUI::WebView::create(1);
     if ($w == 0) {
         die("Failed to create webview");
     }
 
-    WebView::set_title($w, "Strada Notes (WebView + JSON RPC)");
-    WebView::set_size($w, 720, 520, WebView::HINT_NONE());
+    StradaGUI::WebView::set_title($w, "Strada Notes (WebView + JSON RPC)");
+    StradaGUI::WebView::set_size($w, 720, 520, StradaGUI::WebView::HINT_NONE());
 
     my array @notes = (
         { "id" => 1, "title" => "Welcome to Strada UI", "body" => "This frontend is rendered in the OS native WebView (WKWebView / WebKitGTK / WebView2), while all state lives in compiled Strada code.", "done" => 0 },
@@ -18,11 +18,11 @@ func main() int {
     );
     my hash %meta = ("next_id" => 3);
 
-    WebView::bind_sync($w, "listNotes", func (str $req) str {
+    StradaGUI::WebView::bind_sync($w, "listNotes", func (str $req) str {
         return JSON::encode(\@notes);
     });
 
-    WebView::bind_sync($w, "addNote", func (str $req) str {
+    StradaGUI::WebView::bind_sync($w, "addNote", func (str $req) str {
         my scalar $args = JSON::decode($req);
         my str $title = trim("" . $args->[0]);
         my str $body  = trim("" . $args->[1]);
@@ -35,7 +35,7 @@ func main() int {
         return JSON::encode(\@notes);
     });
 
-    WebView::bind_sync($w, "toggleNote", func (str $req) str {
+    StradaGUI::WebView::bind_sync($w, "toggleNote", func (str $req) str {
         my scalar $args = JSON::decode($req);
         my int $target = int($args->[0]);
         my int $i = 0;
@@ -48,7 +48,7 @@ func main() int {
         return JSON::encode(\@notes);
     });
 
-    WebView::bind_sync($w, "deleteNote", func (str $req) str {
+    StradaGUI::WebView::bind_sync($w, "deleteNote", func (str $req) str {
         my scalar $args = JSON::decode($req);
         my int $target = int($args->[0]);
         my array @kept = ();
@@ -132,8 +132,8 @@ func main() int {
 </body>
 </html>";
 
-    WebView::set_html($w, $html);
-    WebView::run($w);
-    WebView::destroy($w);
+    StradaGUI::WebView::set_html($w, $html);
+    StradaGUI::WebView::run($w);
+    StradaGUI::WebView::destroy($w);
     return 0;
 }

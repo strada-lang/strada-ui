@@ -1,6 +1,7 @@
 use lib ".";
-use lib "..";
-use gtk4;
+use lib "../lib";
+use lib "../../lib";
+use StradaGUI::GTK4;
 
 our int $passed = 0;
 our int $failed = 0;
@@ -16,252 +17,252 @@ func ok(int $cond, str $msg) void {
 }
 
 func main() int {
-    ok(gtk4::major_version() == 4, "GTK major version is 4 (" . gtk4::version_string() . ")");
+    ok(StradaGUI::GTK4::major_version() == 4, "GTK major version is 4 (" . StradaGUI::GTK4::version_string() . ")");
 
-    my int $app = gtk4::application_new("org.strada.gtk4.test", gtk4::APP_FLAGS_NON_UNIQUE());
+    my int $app = StradaGUI::GTK4::application_new("org.strada.gtk4.test", StradaGUI::GTK4::APP_FLAGS_NON_UNIQUE());
     ok($app != 0, "application_new returns non-zero handle");
 
     my hash %state = ("activated" => 0, "idle_ran" => 0, "entry_changed" => 0);
 
-    gtk4::application_on_activate($app, func (int $a) void {
+    StradaGUI::GTK4::application_on_activate($app, func (int $a) void {
         $state{"activated"} = 1;
 
-        my int $win = gtk4::application_window_new($a);
+        my int $win = StradaGUI::GTK4::application_window_new($a);
         ok($win != 0, "application_window_new returns non-zero handle");
 
-        gtk4::window_set_title($win, "GTK4 Test");
-        ok(gtk4::window_get_title($win) eq "GTK4 Test", "window title round-trip");
+        StradaGUI::GTK4::window_set_title($win, "GTK4 Test");
+        ok(StradaGUI::GTK4::window_get_title($win) eq "GTK4 Test", "window title round-trip");
 
-        gtk4::window_set_default_size($win, 500, 350);
-        my scalar $sz = gtk4::window_get_default_size($win);
+        StradaGUI::GTK4::window_set_default_size($win, 500, 350);
+        my scalar $sz = StradaGUI::GTK4::window_get_default_size($win);
         ok(defined($sz) && $sz->{"width"} == 500 && $sz->{"height"} == 350, "window default_size round-trip");
 
         # CSS loading & widget classes
-        ok(gtk4::css_load_global(".test-cls { color: red; }") == 1, "css_load_global succeeded");
-        gtk4::widget_add_css_class($win, "test-cls");
-        ok(gtk4::widget_has_css_class($win, "test-cls") == 1, "widget_add_css_class / has_css_class");
-        gtk4::widget_remove_css_class($win, "test-cls");
-        ok(gtk4::widget_has_css_class($win, "test-cls") == 0, "widget_remove_css_class");
+        ok(StradaGUI::GTK4::css_load_global(".test-cls { color: red; }") == 1, "css_load_global succeeded");
+        StradaGUI::GTK4::widget_add_css_class($win, "test-cls");
+        ok(StradaGUI::GTK4::widget_has_css_class($win, "test-cls") == 1, "widget_add_css_class / has_css_class");
+        StradaGUI::GTK4::widget_remove_css_class($win, "test-cls");
+        ok(StradaGUI::GTK4::widget_has_css_class($win, "test-cls") == 0, "widget_remove_css_class");
 
         # Box & Labels & Buttons
-        my int $vbox = gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), 8);
-        my int $lbl = gtk4::label_new("Hello");
-        ok(gtk4::label_get_text($lbl) eq "Hello", "label_get_text");
-        gtk4::label_set_text($lbl, "Updated");
-        ok(gtk4::label_get_text($lbl) eq "Updated", "label_set_text");
+        my int $vbox = StradaGUI::GTK4::box_new(StradaGUI::GTK4::ORIENTATION_VERTICAL(), 8);
+        my int $lbl = StradaGUI::GTK4::label_new("Hello");
+        ok(StradaGUI::GTK4::label_get_text($lbl) eq "Hello", "label_get_text");
+        StradaGUI::GTK4::label_set_text($lbl, "Updated");
+        ok(StradaGUI::GTK4::label_get_text($lbl) eq "Updated", "label_set_text");
 
-        my int $btn = gtk4::button_new_with_label("Click");
-        ok(gtk4::button_get_label($btn) eq "Click", "button_get_label");
-        gtk4::button_set_label($btn, "Clicked");
-        ok(gtk4::button_get_label($btn) eq "Clicked", "button_set_label");
+        my int $btn = StradaGUI::GTK4::button_new_with_label("Click");
+        ok(StradaGUI::GTK4::button_get_label($btn) eq "Click", "button_get_label");
+        StradaGUI::GTK4::button_set_label($btn, "Clicked");
+        ok(StradaGUI::GTK4::button_get_label($btn) eq "Clicked", "button_set_label");
 
         # Hover, focus, and multi-button click controllers
-        gtk4::widget_on_hover_enter($btn, func (int $w, num $x, num $y) void {});
-        gtk4::widget_on_hover_leave($btn, func (int $w) void {});
-        gtk4::widget_on_hover_motion($btn, func (int $w, num $x, num $y) void {});
-        gtk4::widget_on_focus_enter($btn, func (int $w) void {});
-        gtk4::widget_on_focus_leave($btn, func (int $w) void {});
-        gtk4::widget_on_click($btn, 3, func (int $w, int $np, num $x, num $y) void {});
-        gtk4::widget_on_right_click($btn, func (int $w, num $x, num $y) void {});
-        gtk4::widget_disable_context_menu($win);
-        gtk4::widget_set_tooltip_text($btn, "Hover or right-click");
-        gtk4::widget_set_sensitive($btn, 1);
-        gtk4::widget_set_visible($btn, 1);
+        StradaGUI::GTK4::widget_on_hover_enter($btn, func (int $w, num $x, num $y) void {});
+        StradaGUI::GTK4::widget_on_hover_leave($btn, func (int $w) void {});
+        StradaGUI::GTK4::widget_on_hover_motion($btn, func (int $w, num $x, num $y) void {});
+        StradaGUI::GTK4::widget_on_focus_enter($btn, func (int $w) void {});
+        StradaGUI::GTK4::widget_on_focus_leave($btn, func (int $w) void {});
+        StradaGUI::GTK4::widget_on_click($btn, 3, func (int $w, int $np, num $x, num $y) void {});
+        StradaGUI::GTK4::widget_on_right_click($btn, func (int $w, num $x, num $y) void {});
+        StradaGUI::GTK4::widget_disable_context_menu($win);
+        StradaGUI::GTK4::widget_set_tooltip_text($btn, "Hover or right-click");
+        StradaGUI::GTK4::widget_set_sensitive($btn, 1);
+        StradaGUI::GTK4::widget_set_visible($btn, 1);
         ok(1, "widget hover/focus/click/right_click/disable_context_menu/tooltip/sensitive/visible attached");
 
         # CheckButton, ToggleButton, Switch
-        my int $chk = gtk4::check_button_new_with_label("Opt");
-        gtk4::check_button_set_active($chk, 1);
-        ok(gtk4::check_button_get_active($chk) == 1, "check_button active round-trip");
+        my int $chk = StradaGUI::GTK4::check_button_new_with_label("Opt");
+        StradaGUI::GTK4::check_button_set_active($chk, 1);
+        ok(StradaGUI::GTK4::check_button_get_active($chk) == 1, "check_button active round-trip");
 
-        my int $tbtn = gtk4::toggle_button_new_with_label("Toggle");
-        gtk4::toggle_button_set_active($tbtn, 1);
-        ok(gtk4::toggle_button_get_active($tbtn) == 1, "toggle_button active round-trip");
+        my int $tbtn = StradaGUI::GTK4::toggle_button_new_with_label("Toggle");
+        StradaGUI::GTK4::toggle_button_set_active($tbtn, 1);
+        ok(StradaGUI::GTK4::toggle_button_get_active($tbtn) == 1, "toggle_button active round-trip");
 
-        my int $sw = gtk4::switch_new();
-        gtk4::switch_set_active($sw, 1);
-        ok(gtk4::switch_get_active($sw) == 1, "switch active round-trip");
+        my int $sw = StradaGUI::GTK4::switch_new();
+        StradaGUI::GTK4::switch_set_active($sw, 1);
+        ok(StradaGUI::GTK4::switch_get_active($sw) == 1, "switch active round-trip");
 
         # Entry + signal callback
-        my int $ent = gtk4::entry_new();
-        gtk4::entry_on_changed($ent, func (int $e) void {
+        my int $ent = StradaGUI::GTK4::entry_new();
+        StradaGUI::GTK4::entry_on_changed($ent, func (int $e) void {
             $state{"entry_changed"} = $state{"entry_changed"} + 1;
         });
-        gtk4::entry_set_text($ent, "Strada GTK 4");
-        ok(gtk4::entry_get_text($ent) eq "Strada GTK 4", "entry text round-trip");
+        StradaGUI::GTK4::entry_set_text($ent, "Strada GTK 4");
+        ok(StradaGUI::GTK4::entry_get_text($ent) eq "Strada GTK 4", "entry text round-trip");
         ok($state{"entry_changed"} >= 1, "entry changed signal invoked Strada closure");
 
         # TextView
-        my int $tv = gtk4::text_view_new();
-        gtk4::text_view_set_text($tv, "Line A\nLine B");
-        ok(gtk4::text_view_get_text($tv) eq "Line A\nLine B", "text_view text round-trip");
+        my int $tv = StradaGUI::GTK4::text_view_new();
+        StradaGUI::GTK4::text_view_set_text($tv, "Line A\nLine B");
+        ok(StradaGUI::GTK4::text_view_get_text($tv) eq "Line A\nLine B", "text_view text round-trip");
 
         # SpinButton, Scale, ProgressBar
-        my int $spin = gtk4::spin_button_new_with_range(0.0, 100.0, 1.0);
-        gtk4::spin_button_set_value($spin, 42.0);
-        ok(gtk4::spin_button_get_value_as_int($spin) == 42, "spin_button round-trip");
+        my int $spin = StradaGUI::GTK4::spin_button_new_with_range(0.0, 100.0, 1.0);
+        StradaGUI::GTK4::spin_button_set_value($spin, 42.0);
+        ok(StradaGUI::GTK4::spin_button_get_value_as_int($spin) == 42, "spin_button round-trip");
 
-        my int $scale = gtk4::scale_new_with_range(gtk4::ORIENTATION_HORIZONTAL(), 0.0, 100.0, 1.0);
-        gtk4::scale_set_value($scale, 64.0);
-        ok(gtk4::scale_get_value($scale) > 63.5 && gtk4::scale_get_value($scale) < 64.5, "scale round-trip");
+        my int $scale = StradaGUI::GTK4::scale_new_with_range(StradaGUI::GTK4::ORIENTATION_HORIZONTAL(), 0.0, 100.0, 1.0);
+        StradaGUI::GTK4::scale_set_value($scale, 64.0);
+        ok(StradaGUI::GTK4::scale_get_value($scale) > 63.5 && StradaGUI::GTK4::scale_get_value($scale) < 64.5, "scale round-trip");
 
-        my int $pbar = gtk4::progress_bar_new();
-        gtk4::progress_bar_set_fraction($pbar, 0.5);
-        ok(gtk4::progress_bar_get_fraction($pbar) > 0.49 && gtk4::progress_bar_get_fraction($pbar) < 0.51, "progress_bar round-trip");
+        my int $pbar = StradaGUI::GTK4::progress_bar_new();
+        StradaGUI::GTK4::progress_bar_set_fraction($pbar, 0.5);
+        ok(StradaGUI::GTK4::progress_bar_get_fraction($pbar) > 0.49 && StradaGUI::GTK4::progress_bar_get_fraction($pbar) < 0.51, "progress_bar round-trip");
 
         # DropDown
-        my int $dd = gtk4::drop_down_new_from_strings(["Alpha", "Beta", "Gamma"]);
-        gtk4::drop_down_set_selected($dd, 2);
-        ok(gtk4::drop_down_get_selected($dd) == 2, "drop_down selected index");
-        ok(gtk4::drop_down_get_selected_string($dd) eq "Gamma", "drop_down selected string");
+        my int $dd = StradaGUI::GTK4::drop_down_new_from_strings(["Alpha", "Beta", "Gamma"]);
+        StradaGUI::GTK4::drop_down_set_selected($dd, 2);
+        ok(StradaGUI::GTK4::drop_down_get_selected($dd) == 2, "drop_down selected index");
+        ok(StradaGUI::GTK4::drop_down_get_selected_string($dd) eq "Gamma", "drop_down selected string");
 
         # Stack & Notebook
-        my int $stack = gtk4::stack_new();
-        gtk4::stack_add_titled($stack, $lbl, "first", "First");
-        gtk4::stack_add_titled($stack, $btn, "second", "Second");
-        gtk4::stack_set_visible_child_name($stack, "second");
-        ok(gtk4::stack_get_visible_child_name($stack) eq "second", "stack visible child name");
+        my int $stack = StradaGUI::GTK4::stack_new();
+        StradaGUI::GTK4::stack_add_titled($stack, $lbl, "first", "First");
+        StradaGUI::GTK4::stack_add_titled($stack, $btn, "second", "Second");
+        StradaGUI::GTK4::stack_set_visible_child_name($stack, "second");
+        ok(StradaGUI::GTK4::stack_get_visible_child_name($stack) eq "second", "stack visible child name");
 
-        my int $nb = gtk4::notebook_new();
-        gtk4::notebook_append_page_text($nb, $chk, "Tab 1");
-        gtk4::notebook_append_page_text($nb, $tbtn, "Tab 2");
-        gtk4::notebook_on_switch_page($nb, func (int $n, int $pg) void {});
-        ok(gtk4::notebook_get_n_pages($nb) == 2, "notebook n_pages == 2");
+        my int $nb = StradaGUI::GTK4::notebook_new();
+        StradaGUI::GTK4::notebook_append_page_text($nb, $chk, "Tab 1");
+        StradaGUI::GTK4::notebook_append_page_text($nb, $tbtn, "Tab 2");
+        StradaGUI::GTK4::notebook_on_switch_page($nb, func (int $n, int $pg) void {});
+        ok(StradaGUI::GTK4::notebook_get_n_pages($nb) == 2, "notebook n_pages == 2");
 
         # Data Table
-        my int $tbl = gtk4::table_new(["Name", "Role"]);
-        ok($tbl != 0 && gtk4::table_num_columns($tbl) == 2, "table_new creates 2-column table");
-        gtk4::table_append_row($tbl, ["Alice", "Engineer"]);
-        gtk4::table_append_row($tbl, ["Bob", "Designer"]);
-        ok(gtk4::table_num_rows($tbl) == 2, "table_append_row adds rows");
-        ok(gtk4::table_get_cell($tbl, 1, 0) eq "Bob", "table_get_cell reads cell");
-        gtk4::table_set_cell($tbl, 1, 1, "Lead");
-        ok(gtk4::table_get_cell($tbl, 1, 1) eq "Lead", "table_set_cell updates cell");
-        gtk4::table_delete_row($tbl, 0);
-        ok(gtk4::table_num_rows($tbl) == 1 && gtk4::table_get_cell($tbl, 0, 0) eq "Bob", "table_delete_row shifts rows");
-        gtk4::table_on_row_selected($tbl, func (int $t, int $row) void {});
+        my int $tbl = StradaGUI::GTK4::table_new(["Name", "Role"]);
+        ok($tbl != 0 && StradaGUI::GTK4::table_num_columns($tbl) == 2, "table_new creates 2-column table");
+        StradaGUI::GTK4::table_append_row($tbl, ["Alice", "Engineer"]);
+        StradaGUI::GTK4::table_append_row($tbl, ["Bob", "Designer"]);
+        ok(StradaGUI::GTK4::table_num_rows($tbl) == 2, "table_append_row adds rows");
+        ok(StradaGUI::GTK4::table_get_cell($tbl, 1, 0) eq "Bob", "table_get_cell reads cell");
+        StradaGUI::GTK4::table_set_cell($tbl, 1, 1, "Lead");
+        ok(StradaGUI::GTK4::table_get_cell($tbl, 1, 1) eq "Lead", "table_set_cell updates cell");
+        StradaGUI::GTK4::table_delete_row($tbl, 0);
+        ok(StradaGUI::GTK4::table_num_rows($tbl) == 1 && StradaGUI::GTK4::table_get_cell($tbl, 0, 0) eq "Bob", "table_delete_row shifts rows");
+        StradaGUI::GTK4::table_on_row_selected($tbl, func (int $t, int $row) void {});
 
         # Calendar, ColorDialogButton & LinkButton
-        my int $cal = gtk4::calendar_new();
-        gtk4::calendar_select_date($cal, 2026, 7, 14);
-        ok(gtk4::calendar_get_date($cal) eq "2026-07-14", "calendar_select_date / calendar_get_date round-trip");
-        gtk4::calendar_on_day_selected($cal, func (int $c) void {});
+        my int $cal = StradaGUI::GTK4::calendar_new();
+        StradaGUI::GTK4::calendar_select_date($cal, 2026, 7, 14);
+        ok(StradaGUI::GTK4::calendar_get_date($cal) eq "2026-07-14", "calendar_select_date / calendar_get_date round-trip");
+        StradaGUI::GTK4::calendar_on_day_selected($cal, func (int $c) void {});
 
-        my int $cbtn = gtk4::color_button_new();
-        gtk4::color_button_set_rgb($cbtn, 1.0, 0.0, 0.5);
-        ok(gtk4::color_button_get_hex($cbtn) eq "#ff0080", "color_button_set_rgb / get_hex round-trip");
-        gtk4::color_button_on_changed($cbtn, func (int $b) void {});
+        my int $cbtn = StradaGUI::GTK4::color_button_new();
+        StradaGUI::GTK4::color_button_set_rgb($cbtn, 1.0, 0.0, 0.5);
+        ok(StradaGUI::GTK4::color_button_get_hex($cbtn) eq "#ff0080", "color_button_set_rgb / get_hex round-trip");
+        StradaGUI::GTK4::color_button_on_changed($cbtn, func (int $b) void {});
 
-        my int $lnk = gtk4::link_button_new("https://strada-lang.github.io", "Strada Docs");
+        my int $lnk = StradaGUI::GTK4::link_button_new("https://strada-lang.github.io", "Strada Docs");
         ok($lnk != 0, "link_button_new created");
 
-        my int $exp = gtk4::expander_new("More Options");
-        gtk4::expander_set_child($exp, gtk4::label_new("Hidden body"));
-        gtk4::expander_set_expanded($exp, 1);
-        ok($exp != 0 && gtk4::expander_get_expanded($exp) == 1, "expander_new / set_expanded / get_expanded");
+        my int $exp = StradaGUI::GTK4::expander_new("More Options");
+        StradaGUI::GTK4::expander_set_child($exp, StradaGUI::GTK4::label_new("Hidden body"));
+        StradaGUI::GTK4::expander_set_expanded($exp, 1);
+        ok($exp != 0 && StradaGUI::GTK4::expander_get_expanded($exp) == 1, "expander_new / set_expanded / get_expanded");
 
-        my int $fbtn = gtk4::font_button_new();
-        gtk4::font_button_on_changed($fbtn, func (int $fb) void {});
-        my int $lbox = gtk4::list_box_new();
-        gtk4::list_box_append($lbox, gtk4::label_new("Row 1"));
-        my int $pan = gtk4::paned_new(gtk4::ORIENTATION_HORIZONTAL());
-        gtk4::paned_set_start_child($pan, gtk4::label_new("Left"));
-        gtk4::paned_set_end_child($pan, gtk4::label_new("Right"));
-        my int $spn = gtk4::spinner_new();
-        gtk4::spinner_start($spn);
+        my int $fbtn = StradaGUI::GTK4::font_button_new();
+        StradaGUI::GTK4::font_button_on_changed($fbtn, func (int $fb) void {});
+        my int $lbox = StradaGUI::GTK4::list_box_new();
+        StradaGUI::GTK4::list_box_append($lbox, StradaGUI::GTK4::label_new("Row 1"));
+        my int $pan = StradaGUI::GTK4::paned_new(StradaGUI::GTK4::ORIENTATION_HORIZONTAL());
+        StradaGUI::GTK4::paned_set_start_child($pan, StradaGUI::GTK4::label_new("Left"));
+        StradaGUI::GTK4::paned_set_end_child($pan, StradaGUI::GTK4::label_new("Right"));
+        my int $spn = StradaGUI::GTK4::spinner_new();
+        StradaGUI::GTK4::spinner_start($spn);
         ok($fbtn != 0 && $lbox != 0 && $pan != 0 && $spn != 0, "font_button, list_box, paned, spinner created");
 
-        gtk4::box_append($vbox, $cal);
-        gtk4::box_append($vbox, $cbtn);
-        gtk4::box_append($vbox, $lnk);
-        gtk4::box_append($vbox, $exp);
-        gtk4::box_append($vbox, $fbtn);
-        gtk4::box_append($vbox, $lbox);
-        gtk4::box_append($vbox, $pan);
-        gtk4::box_append($vbox, $spn);
-        my int $wb = gtk4::browser_new("https://example.org", 180);
-        gtk4::browser_load_url($wb, "https://strada-lang.github.io");
-        gtk4::browser_set_html($wb, "<h1>Strada</h1>");
-        gtk4::browser_eval_js($wb, "1+1");
-        gtk4::box_append($vbox, $wb);
-        ok($wb != 0 && gtk4::browser_get_url($wb) eq "https://strada-lang.github.io", "gtk4 browser_new, load_url, set_html & get_url work");
+        StradaGUI::GTK4::box_append($vbox, $cal);
+        StradaGUI::GTK4::box_append($vbox, $cbtn);
+        StradaGUI::GTK4::box_append($vbox, $lnk);
+        StradaGUI::GTK4::box_append($vbox, $exp);
+        StradaGUI::GTK4::box_append($vbox, $fbtn);
+        StradaGUI::GTK4::box_append($vbox, $lbox);
+        StradaGUI::GTK4::box_append($vbox, $pan);
+        StradaGUI::GTK4::box_append($vbox, $spn);
+        my int $wb = StradaGUI::GTK4::browser_new("https://example.org", 180);
+        StradaGUI::GTK4::browser_load_url($wb, "https://strada-lang.github.io");
+        StradaGUI::GTK4::browser_set_html($wb, "<h1>Strada</h1>");
+        StradaGUI::GTK4::browser_eval_js($wb, "1+1");
+        StradaGUI::GTK4::box_append($vbox, $wb);
+        ok($wb != 0 && StradaGUI::GTK4::browser_get_url($wb) eq "https://strada-lang.github.io", "gtk4 browser_new, load_url, set_html & get_url work");
 
-        gtk4::drop_down_append($dd, "Delta");
-        gtk4::drop_down_set_selected($dd, 3);
-        ok(gtk4::drop_down_get_selected_string($dd) eq "Delta", "gtk4 drop_down_append works");
-        gtk4::drop_down_clear($dd);
-        gtk4::drop_down_append($dd, "Only");
-        ok(gtk4::drop_down_get_selected_string($dd) eq "Only", "gtk4 drop_down_clear works");
-        gtk4::list_box_append_text($lbox, "Row A");
-        gtk4::list_box_select_index($lbox, 0);
-        ok(gtk4::list_box_get_selected_index($lbox) == 0, "gtk4 list_box_append_text/select_index/get_selected_index work");
-        gtk4::window_set_default_widget($win, $btn);
-        gtk4::widget_on_key_pressed($win, func (int $wd, str $k) void {});
+        StradaGUI::GTK4::drop_down_append($dd, "Delta");
+        StradaGUI::GTK4::drop_down_set_selected($dd, 3);
+        ok(StradaGUI::GTK4::drop_down_get_selected_string($dd) eq "Delta", "gtk4 drop_down_append works");
+        StradaGUI::GTK4::drop_down_clear($dd);
+        StradaGUI::GTK4::drop_down_append($dd, "Only");
+        ok(StradaGUI::GTK4::drop_down_get_selected_string($dd) eq "Only", "gtk4 drop_down_clear works");
+        StradaGUI::GTK4::list_box_append_text($lbox, "Row A");
+        StradaGUI::GTK4::list_box_select_index($lbox, 0);
+        ok(StradaGUI::GTK4::list_box_get_selected_index($lbox) == 0, "gtk4 list_box_append_text/select_index/get_selected_index work");
+        StradaGUI::GTK4::window_set_default_widget($win, $btn);
+        StradaGUI::GTK4::widget_on_key_pressed($win, func (int $wd, str $k) void {});
         ok(1, "gtk4 window_set_default_widget & widget_on_key_pressed attached");
 
-        my int $tvw = gtk4::treeview_new();
-        gtk4::treeview_add_node($tvw, "root", "Root", 0);
-        gtk4::treeview_add_node($tvw, "leaf", "Leaf", 1);
-        gtk4::treeview_on_selected($tvw, func (int $t, str $nid, int $idx) void {});
-        gtk4::box_append($vbox, $tvw);
-        ok($tvw != 0 && gtk4::treeview_selected_index($tvw) == -1 && gtk4::treeview_selected_id($tvw) eq "", "gtk4 TreeView create/add_node/selected helpers work");
-        gtk4::treeview_clear($tvw);
+        my int $tvw = StradaGUI::GTK4::treeview_new();
+        StradaGUI::GTK4::treeview_add_node($tvw, "root", "Root", 0);
+        StradaGUI::GTK4::treeview_add_node($tvw, "leaf", "Leaf", 1);
+        StradaGUI::GTK4::treeview_on_selected($tvw, func (int $t, str $nid, int $idx) void {});
+        StradaGUI::GTK4::box_append($vbox, $tvw);
+        ok($tvw != 0 && StradaGUI::GTK4::treeview_selected_index($tvw) == -1 && StradaGUI::GTK4::treeview_selected_id($tvw) eq "", "gtk4 TreeView create/add_node/selected helpers work");
+        StradaGUI::GTK4::treeview_clear($tvw);
 
         # Table sort & column width
-        my int $stbl = gtk4::table_new(["Name", "Score"]);
-        gtk4::table_append_row($stbl, ["Charlie", "30"]);
-        gtk4::table_append_row($stbl, ["Alice", "10"]);
-        gtk4::table_append_row($stbl, ["Bob", "20"]);
-        gtk4::table_sort_by_column($stbl, 0, 1);
-        ok(gtk4::table_get_cell($stbl, 0, 0) eq "Alice" && gtk4::table_get_cell($stbl, 2, 0) eq "Charlie", "gtk4 table_sort_by_column ascending works");
-        gtk4::table_sort_by_column($stbl, 0, 0);
-        ok(gtk4::table_get_cell($stbl, 0, 0) eq "Charlie" && gtk4::table_get_cell($stbl, 2, 0) eq "Alice", "gtk4 table_sort_by_column descending works");
-        gtk4::table_set_column_width($stbl, 0, 160);
+        my int $stbl = StradaGUI::GTK4::table_new(["Name", "Score"]);
+        StradaGUI::GTK4::table_append_row($stbl, ["Charlie", "30"]);
+        StradaGUI::GTK4::table_append_row($stbl, ["Alice", "10"]);
+        StradaGUI::GTK4::table_append_row($stbl, ["Bob", "20"]);
+        StradaGUI::GTK4::table_sort_by_column($stbl, 0, 1);
+        ok(StradaGUI::GTK4::table_get_cell($stbl, 0, 0) eq "Alice" && StradaGUI::GTK4::table_get_cell($stbl, 2, 0) eq "Charlie", "gtk4 table_sort_by_column ascending works");
+        StradaGUI::GTK4::table_sort_by_column($stbl, 0, 0);
+        ok(StradaGUI::GTK4::table_get_cell($stbl, 0, 0) eq "Charlie" && StradaGUI::GTK4::table_get_cell($stbl, 2, 0) eq "Alice", "gtk4 table_sort_by_column descending works");
+        StradaGUI::GTK4::table_set_column_width($stbl, 0, 160);
         ok(1, "gtk4 table_set_column_width succeeded");
-        gtk4::box_append($vbox, $stbl);
+        StradaGUI::GTK4::box_append($vbox, $stbl);
 
         # Live RGBA image, child window, TextView sel/insert, file drop & shortcut
-        my int $rimg = gtk4::rgba_image_new(64, 48);
-        ok($rimg != 0 && gtk4::rgba_image_fill($rimg, 30, 160, 90, 255) == 1, "gtk4 rgba_image_new & rgba_image_fill succeeded");
-        gtk4::box_append($vbox, $rimg);
-        my int $cwin = gtk4::window_new_child($win, "Child", 240, 160, 1);
+        my int $rimg = StradaGUI::GTK4::rgba_image_new(64, 48);
+        ok($rimg != 0 && StradaGUI::GTK4::rgba_image_fill($rimg, 30, 160, 90, 255) == 1, "gtk4 rgba_image_new & rgba_image_fill succeeded");
+        StradaGUI::GTK4::box_append($vbox, $rimg);
+        my int $cwin = StradaGUI::GTK4::window_new_child($win, "Child", 240, 160, 1);
         ok($cwin != 0, "gtk4 window_new_child created modal child window");
-        gtk4::window_destroy($cwin);
-        my scalar $tvsel = gtk4::text_view_get_selection($tv);
+        StradaGUI::GTK4::window_destroy($cwin);
+        my scalar $tvsel = StradaGUI::GTK4::text_view_get_selection($tv);
         ok(defined($tvsel) && exists($tvsel, "start") && exists($tvsel, "length"), "gtk4 text_view_get_selection returns range hash");
-        gtk4::text_view_insert_at_cursor($tv, "!");
-        ok(length(gtk4::text_view_get_text($tv)) > 0, "gtk4 text_view_insert_at_cursor succeeded");
-        ok(gtk4::widget_on_file_drop($win, func (str $p) void {}) == 1, "gtk4 widget_on_file_drop attached");
-        ok(gtk4::window_add_shortcut($win, "Cmd+K", func (int $wd) void {}) == 1, "gtk4 window_add_shortcut registered");
+        StradaGUI::GTK4::text_view_insert_at_cursor($tv, "!");
+        ok(length(StradaGUI::GTK4::text_view_get_text($tv)) > 0, "gtk4 text_view_insert_at_cursor succeeded");
+        ok(StradaGUI::GTK4::widget_on_file_drop($win, func (str $p) void {}) == 1, "gtk4 widget_on_file_drop attached");
+        ok(StradaGUI::GTK4::window_add_shortcut($win, "Cmd+K", func (int $wd) void {}) == 1, "gtk4 window_add_shortcut registered");
 
         # OS shell helpers (non-blocking)
-        my int $dm = gtk4::is_dark_mode();
+        my int $dm = StradaGUI::GTK4::is_dark_mode();
         ok($dm == 0 || $dm == 1, "gtk4 is_dark_mode returns boolean");
-        ok(gtk4::clipboard_set_text("strada-ui-gtk4-test") == 1, "gtk4 clipboard_set_text succeeded");
+        ok(StradaGUI::GTK4::clipboard_set_text("strada-ui-gtk4-test") == 1, "gtk4 clipboard_set_text succeeded");
 
-        gtk4::box_append($vbox, $stack);
-        gtk4::box_append($vbox, $nb);
-        gtk4::box_append($vbox, $tbl);
-        gtk4::box_append($vbox, $sw);
-        gtk4::box_append($vbox, $ent);
-        gtk4::box_append($vbox, $tv);
-        gtk4::box_append($vbox, $spin);
-        gtk4::box_append($vbox, $scale);
-        gtk4::box_append($vbox, $pbar);
-        gtk4::box_append($vbox, $dd);
-        gtk4::window_set_child($win, $vbox);
+        StradaGUI::GTK4::box_append($vbox, $stack);
+        StradaGUI::GTK4::box_append($vbox, $nb);
+        StradaGUI::GTK4::box_append($vbox, $tbl);
+        StradaGUI::GTK4::box_append($vbox, $sw);
+        StradaGUI::GTK4::box_append($vbox, $ent);
+        StradaGUI::GTK4::box_append($vbox, $tv);
+        StradaGUI::GTK4::box_append($vbox, $spin);
+        StradaGUI::GTK4::box_append($vbox, $scale);
+        StradaGUI::GTK4::box_append($vbox, $pbar);
+        StradaGUI::GTK4::box_append($vbox, $dd);
+        StradaGUI::GTK4::window_set_child($win, $vbox);
 
         # Verify idle_add fires inside GLib main loop and quits cleanly
-        gtk4::idle_add(func () int {
+        StradaGUI::GTK4::idle_add(func () int {
             $state{"idle_ran"} = 1;
-            gtk4::window_destroy($win);
-            gtk4::application_quit($a);
+            StradaGUI::GTK4::window_destroy($win);
+            StradaGUI::GTK4::application_quit($a);
             return 0;
         });
     });
 
-    my int $rc = gtk4::application_run($app);
-    gtk4::object_unref($app);
+    my int $rc = StradaGUI::GTK4::application_run($app);
+    StradaGUI::GTK4::object_unref($app);
 
     ok($rc == 0, "application_run exited with status 0");
     ok($state{"activated"} == 1, "activate callback executed");

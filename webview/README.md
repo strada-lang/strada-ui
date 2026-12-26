@@ -1,4 +1,4 @@
-# Strada `WebView` Bindings (`webview/webview`)
+# `StradaGUI::WebView`: webview/webview for Strada
 
 Cross-platform native WebView bindings for Strada backed by [webview/webview](https://github.com/webview/webview), using the OS's built-in browser engine (no Electron/Chromium bundle):
 - **macOS:** Native Cocoa + **WKWebView**
@@ -18,7 +18,7 @@ Cross-platform native WebView bindings for Strada backed by [webview/webview](ht
 ## Building & Testing
 
 ```bash
-make          # builds build/libwebview.a, WebView.o, and all examples
+make          # builds build/libwebview.a, StradaGUI/WebView.o, and all examples
 make test     # builds and runs automated tests
 ```
 
@@ -31,17 +31,17 @@ Run an example:
 ## Using in Your Own Strada Program
 
 ```strada
-use lib "/Users/mflickin/build/strada-ui/webview";
-use WebView;
+use lib "/path/to/strada-ui/webview";
+use StradaGUI::WebView;
 ```
 
 Compile using the flags printed by `make flags`:
 
 ```bash
 # macOS
-strada -DWEBVIEW_STATIC -I/Users/mflickin/build/strada-ui/webview/vendor/webview/core/include \
+strada -DWEBVIEW_STATIC -I/path/to/strada-ui/webview/vendor/webview/core/include \
     myapp.strada -o myapp \
-    /Users/mflickin/build/strada-ui/webview/build/libwebview.a \
+    /path/to/strada-ui/webview/build/libwebview.a \
     -Wl,-framework,WebKit -Wl,-framework,Cocoa -lc++ -ldl
 ```
 
@@ -52,7 +52,7 @@ strada -DWEBVIEW_STATIC -I/Users/mflickin/build/strada-ui/webview/vendor/webview
 - **Window & Content:** `set_title($w, $title)`, `set_size($w, $width, $height, $hints)`, `navigate($w, $url)`, `set_html($w, $html)`, `init_js($w, $js)`, `eval($w, $js)`
 - **JS ↔ Strada RPC:**
   - `bind_sync($w, $name, func (str $req_json) str { ... })` — returns a JSON string (or `undef`) directly to the JS Promise
-  - `bind($w, $name, func (str $id, str $req_json) void { ... WebView::return_result($w, $id, 0, $json); })` — async binding for deferred responses or custom error status
+  - `bind($w, $name, func (str $id, str $req_json) void { ... StradaGUI::WebView::return_result($w, $id, 0, $json); })` — async binding for deferred responses or custom error status
   - `unbind($w, $name)`, `return_result($w, $id, $status, $result_json)`
 - **Utilities:** `version()`, `version_string()`, `json_quote($str)`
 - **Constants:** `HINT_NONE/MIN/MAX/FIXED`, `HANDLE_UI_WINDOW/UI_WIDGET/BROWSER_CONTROLLER`, `ERROR_OK/DUPLICATE/NOT_FOUND/...`

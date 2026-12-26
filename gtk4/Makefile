@@ -37,27 +37,30 @@ check-deps:
 		echo "  Windows: pacman -S mingw-w64-x86_64-gtk4 mingw-w64-x86_64-pkgconf"; \
 		exit 1 )
 
-# Build sibling gtk4.o so programs using `use gtk4;` link cleanly
-lib: check-deps gtk4.o
+# Build the object next to its source, so programs using `use StradaGUI::GTK4;`
+# do not compile the module again
+MODULE = ../lib/StradaGUI/GTK4
 
-gtk4.o: gtk4.strada
-	$(STRADA) -M $(GTK4_CFLAGS) gtk4.strada
+lib: check-deps $(MODULE).o
+
+$(MODULE).o: $(MODULE).strada
+	$(STRADA) -M $(GTK4_CFLAGS) $< -o $@
 
 examples: $(EXAMPLES)
 
-examples/hello$(EXE_EXT): examples/hello.strada gtk4.o
-	$(STRADA) $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
+examples/hello$(EXE_EXT): examples/hello.strada $(MODULE).o
+	$(STRADA) -L ../lib $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
 
-examples/gallery$(EXE_EXT): examples/gallery.strada gtk4.o
-	$(STRADA) $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
+examples/gallery$(EXE_EXT): examples/gallery.strada $(MODULE).o
+	$(STRADA) -L ../lib $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
 
-examples/todo$(EXE_EXT): examples/todo.strada gtk4.o
-	$(STRADA) $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
+examples/todo$(EXE_EXT): examples/todo.strada $(MODULE).o
+	$(STRADA) -L ../lib $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
 
 tests: $(TESTS)
 
-t/test_gtk4$(EXE_EXT): t/test_gtk4.strada gtk4.o
-	$(STRADA) $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
+t/test_gtk4$(EXE_EXT): t/test_gtk4.strada $(MODULE).o
+	$(STRADA) -L ../lib $(GTK4_CFLAGS) $< -o $@ $(GTK4_LIBS)
 
 test: t/test_gtk4$(EXE_EXT)
 	./t/test_gtk4$(EXE_EXT)
@@ -67,5 +70,5 @@ flags:
 	@echo "LIBS:   $(GTK4_LIBS)"
 
 clean:
-	rm -f gtk4.o gtk4.so gtk4.c $(EXAMPLES) $(TESTS)
+	rm -f $(MODULE).o $(EXAMPLES) $(TESTS)
 	rm -f examples/*.c t/*.c

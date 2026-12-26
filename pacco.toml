@@ -1,0 +1,9 @@
+[package]
+name = "strada-ui"
+version = "1.0.0"
+description = "Desktop windows with GTK 4, and 2D/3D games with raylib"
+license = "GPL-2.0"
+keywords = ["gui", "gtk4", "desktop", "raylib", "games"]
+owners = ["mjflick"]
+
+[dependencies]

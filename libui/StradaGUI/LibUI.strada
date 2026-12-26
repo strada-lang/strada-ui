@@ -1,50 +1,50 @@
 =head1 NAME
 
-libui - Cross-platform native GUI bindings (libui-ng) for Strada
+StradaGUI::LibUI - Cross-platform native GUI bindings (libui-ng) for Strada
 
 =head1 SYNOPSIS
 
     use lib "/path/to/strada-ui/libui";
-    use libui;
+    use StradaGUI::LibUI;
 
     func main() int {
-        my str $err = libui::init();
+        my str $err = StradaGUI::LibUI::init();
         if (length($err) > 0) {
             die("libui init failed: " . $err);
         }
 
-        my int $win = libui::new_window("Hello Strada", 400, 200, 0);
-        libui::window_set_margined($win, 1);
-        libui::window_on_closing($win, func (int $w) int {
-            libui::quit();
+        my int $win = StradaGUI::LibUI::new_window("Hello Strada", 400, 200, 0);
+        StradaGUI::LibUI::window_set_margined($win, 1);
+        StradaGUI::LibUI::window_on_closing($win, func (int $w) int {
+            StradaGUI::LibUI::quit();
             return 1;
         });
 
-        my int $vbox = libui::new_vertical_box();
-        libui::box_set_padded($vbox, 1);
+        my int $vbox = StradaGUI::LibUI::new_vertical_box();
+        StradaGUI::LibUI::box_set_padded($vbox, 1);
 
-        my int $label = libui::new_label("Click the button!");
-        my int $btn = libui::new_button("Click me");
+        my int $label = StradaGUI::LibUI::new_label("Click the button!");
+        my int $btn = StradaGUI::LibUI::new_button("Click me");
 
         my hash %state = ("count" => 0);
-        libui::button_on_clicked($btn, func (int $b) void {
+        StradaGUI::LibUI::button_on_clicked($btn, func (int $b) void {
             $state{"count"} = $state{"count"} + 1;
-            libui::label_set_text($label, "Clicked " . $state{"count"} . " times");
+            StradaGUI::LibUI::label_set_text($label, "Clicked " . $state{"count"} . " times");
         });
 
-        libui::box_append($vbox, $label, 0);
-        libui::box_append($vbox, $btn, 0);
-        libui::window_set_child($win, $vbox);
+        StradaGUI::LibUI::box_append($vbox, $label, 0);
+        StradaGUI::LibUI::box_append($vbox, $btn, 0);
+        StradaGUI::LibUI::window_set_child($win, $vbox);
 
-        libui::control_show($win);
-        libui::run();
-        libui::uninit();
+        StradaGUI::LibUI::control_show($win);
+        StradaGUI::LibUI::run();
+        StradaGUI::LibUI::uninit();
         return 0;
     }
 
 =head1 DESCRIPTION
 
-B<libui> provides Strada bindings to B<libui-ng>, a lightweight pure-C
+B<StradaGUI::LibUI> provides Strada bindings to B<libui-ng>, a lightweight pure-C
 cross-platform GUI library that renders native OS widgets:
 
 =over 4
@@ -64,7 +64,7 @@ reference (C<my scalar $ref = \$count;>).
 
 =cut
 
-package libui;
+package StradaGUI::LibUI;
 version "1.0.0";
 
 __C__ {
@@ -95,7 +95,7 @@ __C__ {
 
 /* =========================================================================
  * Callback registry: retains Strada closures across C callbacks and frees
- * them when replaced on the same (owner, slot) or when libui::uninit() runs.
+ * them when replaced on the same (owner, slot) or when StradaGUI::LibUI::uninit() runs.
  * ========================================================================= */
 
 typedef struct StradaUICbNode {
@@ -1448,9 +1448,9 @@ func init() str {
 }
 
 func init_or_die() void {
-    my str $err = libui::init();
+    my str $err = StradaGUI::LibUI::init();
     if (length($err) > 0) {
-        die("libui::init failed: " . $err);
+        die("StradaGUI::LibUI::init failed: " . $err);
     }
 }
 
@@ -3377,30 +3377,30 @@ func draw_scale(int $ctx, num $xc, num $yc, num $sx, num $sy) void {
 
 func draw_fill_rect(int $ctx, num $x, num $y, num $w, num $h,
                     num $r, num $g, num $b, num $a) void {
-    my int $path = libui::draw_new_path(0);
-    libui::draw_path_add_rectangle($path, $x, $y, $w, $h);
-    libui::draw_path_end($path);
-    libui::draw_fill_solid($ctx, $path, $r, $g, $b, $a);
-    libui::draw_free_path($path);
+    my int $path = StradaGUI::LibUI::draw_new_path(0);
+    StradaGUI::LibUI::draw_path_add_rectangle($path, $x, $y, $w, $h);
+    StradaGUI::LibUI::draw_path_end($path);
+    StradaGUI::LibUI::draw_fill_solid($ctx, $path, $r, $g, $b, $a);
+    StradaGUI::LibUI::draw_free_path($path);
 }
 
 func draw_stroke_rect(int $ctx, num $x, num $y, num $w, num $h,
                       num $r, num $g, num $b, num $a, num $thickness) void {
-    my int $path = libui::draw_new_path(0);
-    libui::draw_path_add_rectangle($path, $x, $y, $w, $h);
-    libui::draw_path_end($path);
-    libui::draw_stroke_solid($ctx, $path, $r, $g, $b, $a, $thickness, 0, 0);
-    libui::draw_free_path($path);
+    my int $path = StradaGUI::LibUI::draw_new_path(0);
+    StradaGUI::LibUI::draw_path_add_rectangle($path, $x, $y, $w, $h);
+    StradaGUI::LibUI::draw_path_end($path);
+    StradaGUI::LibUI::draw_stroke_solid($ctx, $path, $r, $g, $b, $a, $thickness, 0, 0);
+    StradaGUI::LibUI::draw_free_path($path);
 }
 
 func draw_fill_circle(int $ctx, num $cx, num $cy, num $radius,
                       num $r, num $g, num $b, num $a) void {
-    my int $path = libui::draw_new_path(0);
-    libui::draw_path_new_figure_with_arc($path, $cx, $cy, $radius, 0.0, 6.283185307179586, 0);
-    libui::draw_path_close_figure($path);
-    libui::draw_path_end($path);
-    libui::draw_fill_solid($ctx, $path, $r, $g, $b, $a);
-    libui::draw_free_path($path);
+    my int $path = StradaGUI::LibUI::draw_new_path(0);
+    StradaGUI::LibUI::draw_path_new_figure_with_arc($path, $cx, $cy, $radius, 0.0, 6.283185307179586, 0);
+    StradaGUI::LibUI::draw_path_close_figure($path);
+    StradaGUI::LibUI::draw_path_end($path);
+    StradaGUI::LibUI::draw_fill_solid($ctx, $path, $r, $g, $b, $a);
+    StradaGUI::LibUI::draw_free_path($path);
 }
 
 func draw_text(int $ctx, str $text, num $x, num $y, num $width,
@@ -3943,7 +3943,7 @@ func control_on_right_click(int $c, scalar $cb) void {
 }
 
 func control_disable_context_menu(int $c) void {
-    libui::control_on_right_click($c, undef);
+    StradaGUI::LibUI::control_on_right_click($c, undef);
 }
 
 func show_context_menu(int $c, scalar $items, scalar $on_select) void {
@@ -4044,17 +4044,17 @@ func control_set_tooltip(int $c, str $tip) void {
 
 func control_set_enabled(int $c, int $en) void {
     if ($en != 0) {
-        libui::control_enable($c);
+        StradaGUI::LibUI::control_enable($c);
     } else {
-        libui::control_disable($c);
+        StradaGUI::LibUI::control_disable($c);
     }
 }
 
 func control_set_visible(int $c, int $vis) void {
     if ($vis != 0) {
-        libui::control_show($c);
+        StradaGUI::LibUI::control_show($c);
     } else {
-        libui::control_hide($c);
+        StradaGUI::LibUI::control_hide($c);
     }
 }
 
@@ -4655,7 +4655,7 @@ func window_on_key_down(int $w, scalar $cb) void {
 
 func new_treeview(str $title) int {
     my str $col = length(trim($title)) > 0 ? $title : "Items";
-    return libui::new_table([$col], 0);
+    return StradaGUI::LibUI::new_table([$col], 0);
 }
 
 func treeview_add_node(int $t, str $node_id, str $label, int $depth) void {
@@ -4665,7 +4665,7 @@ func treeview_add_node(int $t, str $node_id, str $label, int $depth) void {
         $disp = $disp . "  ";
     }
     $disp = $disp . ($d == 0 ? "▸ " : "• ") . $label;
-    my int $r = libui::table_append_row($t, [$disp]);
+    my int $r = StradaGUI::LibUI::table_append_row($t, [$disp]);
     if ($r >= 0) {
         __C__ {
             uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
@@ -4683,11 +4683,11 @@ func treeview_add_node(int $t, str $node_id, str $label, int $depth) void {
 }
 
 func treeview_clear(int $t) void {
-    libui::table_clear($t);
+    StradaGUI::LibUI::table_clear($t);
 }
 
 func treeview_selected_index(int $t) int {
-    return libui::table_selected_row($t);
+    return StradaGUI::LibUI::table_selected_row($t);
 }
 
 func treeview_selected_id(int $t) str {
@@ -4704,9 +4704,9 @@ func treeview_selected_id(int $t) str {
 }
 
 func treeview_on_selected(int $t, scalar $cb) void {
-    libui::table_on_row_clicked($t, func (int $tbl, int $row) void {
+    StradaGUI::LibUI::table_on_row_clicked($t, func (int $tbl, int $row) void {
         if (defined($cb)) {
-            $cb->($tbl, libui::treeview_selected_id($tbl), $row);
+            $cb->($tbl, StradaGUI::LibUI::treeview_selected_id($tbl), $row);
         }
     });
 }
@@ -4973,7 +4973,7 @@ func reveal_in_file_manager(str $path) int {
 }
 
 func open_folder_dialog(int $parent, str $title) str {
-    my scalar $r = libui::open_folder($parent);
+    my scalar $r = StradaGUI::LibUI::open_folder($parent);
     return defined($r) ? ("" . $r) : "";
 }
 
@@ -5458,7 +5458,7 @@ func rgba_image_fill(int $img, int $r, int $g, int $b, int $a) int {
                 StradaValue *sv_p = strada_new_int((int64_t)(intptr_t)buf);
                 StradaValue *sv_w = strada_new_int(node->width);
                 StradaValue *sv_h = strada_new_int(node->height);
-                StradaValue *res = libui_rgba_image_update_ptr(img, sv_p, sv_w, sv_h);
+                StradaValue *res = StradaGUI_LibUI_rgba_image_update_ptr(img, sv_p, sv_w, sv_h);
                 strada_decref(sv_p); strada_decref(sv_w); strada_decref(sv_h);
                 free(buf);
                 ok = res;
@@ -5475,7 +5475,7 @@ func rgba_image_update(int $img, str $rgba_bytes, int $width, int $height) int {
         int hh = (int)strada_to_int(height);
         if (ww > 0 && hh > 0 && rgba_bytes && !STRADA_IS_TAGGED_INT(rgba_bytes) && rgba_bytes->value.pv) {
             StradaValue *sv_p = strada_new_int((int64_t)(intptr_t)rgba_bytes->value.pv);
-            ok = libui_rgba_image_update_ptr(img, sv_p, width, height);
+            ok = StradaGUI_LibUI_rgba_image_update_ptr(img, sv_p, width, height);
             strada_decref(sv_p);
         }
     }

@@ -31,23 +31,25 @@ check-deps:
 		echo "  Windows: pacman -S mingw-w64-x86_64-raylib mingw-w64-x86_64-pkgconf"; \
 		exit 1 )
 
-lib: check-deps raylib.o
+MODULE = ../lib/StradaGUI/Raylib
 
-raylib.o: raylib.strada
-	$(STRADA) -M $(RAYLIB_CFLAGS) raylib.strada
+lib: check-deps $(MODULE).o
+
+$(MODULE).o: $(MODULE).strada
+	$(STRADA) -M $(RAYLIB_CFLAGS) $< -o $@
 
 examples: $(EXAMPLES)
 
-examples/starfighter$(EXE_EXT): examples/starfighter.strada raylib.o
-	$(STRADA) $(RAYLIB_CFLAGS) $< -o $@ $(RAYLIB_LIBS)
+examples/starfighter$(EXE_EXT): examples/starfighter.strada $(MODULE).o
+	$(STRADA) -L ../lib $(RAYLIB_CFLAGS) $< -o $@ $(RAYLIB_LIBS)
 
-examples/cube3d$(EXE_EXT): examples/cube3d.strada raylib.o
-	$(STRADA) $(RAYLIB_CFLAGS) $< -o $@ $(RAYLIB_LIBS)
+examples/cube3d$(EXE_EXT): examples/cube3d.strada $(MODULE).o
+	$(STRADA) -L ../lib $(RAYLIB_CFLAGS) $< -o $@ $(RAYLIB_LIBS)
 
 tests: $(TESTS)
 
-t/test_raylib$(EXE_EXT): t/test_raylib.strada raylib.o
-	$(STRADA) $(RAYLIB_CFLAGS) $< -o $@ $(RAYLIB_LIBS)
+t/test_raylib$(EXE_EXT): t/test_raylib.strada $(MODULE).o
+	$(STRADA) -L ../lib $(RAYLIB_CFLAGS) $< -o $@ $(RAYLIB_LIBS)
 
 test: t/test_raylib$(EXE_EXT)
 	./t/test_raylib$(EXE_EXT)
@@ -57,5 +59,5 @@ flags:
 	@echo "LIBS:   $(RAYLIB_LIBS)"
 
 clean:
-	rm -f raylib.o raylib.so raylib.c $(EXAMPLES) $(TESTS)
+	rm -f $(MODULE).o $(EXAMPLES) $(TESTS)
 	rm -f examples/*.c t/*.c

@@ -1,28 +1,28 @@
 =head1 NAME
 
-raylib - Native 2D/3D hardware-accelerated game engine bindings for Strada
+StradaGUI::Raylib - Native 2D/3D hardware-accelerated game engine bindings for Strada
 
 =head1 SYNOPSIS
 
-    use raylib;
+    use StradaGUI::Raylib;
 
     func main() int {
-        raylib::set_target_fps(60);
-        raylib::init_window(800, 600, "Strada + raylib");
+        StradaGUI::Raylib::set_target_fps(60);
+        StradaGUI::Raylib::init_window(800, 600, "Strada + raylib");
 
-        while (!raylib::window_should_close()) {
-            raylib::begin_drawing();
-            raylib::clear_background(15, 23, 42, 255);
-            raylib::draw_text("Hello Strada Game!", 24, 24, 28, 56, 189, 248, 255);
-            raylib::end_drawing();
+        while (!StradaGUI::Raylib::window_should_close()) {
+            StradaGUI::Raylib::begin_drawing();
+            StradaGUI::Raylib::clear_background(15, 23, 42, 255);
+            StradaGUI::Raylib::draw_text("Hello Strada Game!", 24, 24, 28, 56, 189, 248, 255);
+            StradaGUI::Raylib::end_drawing();
         }
-        raylib::close_window();
+        StradaGUI::Raylib::close_window();
         return 0;
     }
 
 =cut
 
-package raylib;
+package StradaGUI::Raylib;
 version "1.0.0";
 
 __C__ {

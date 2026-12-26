@@ -4,13 +4,14 @@
 *.dylib
 *.a
 *.exe
-libui/*.c
+lib/*.c
+libui/StradaGUI/*.c
 libui/examples/*.c
 libui/t/*.c
-gtk4/*.c
+lib/StradaGUI/*.c
 gtk4/examples/*.c
 gtk4/t/*.c
-webview/*.c
+webview/StradaGUI/*.c
 webview/examples/*.c
 webview/t/*.c
 
@@ -43,7 +44,6 @@ stradagui/t/*.c
 stradagui/t/test_stradagui_libui
 stradagui/t/test_stradagui_gtk4
 
-raylib/*.c
 raylib/examples/*.c
 raylib/t/*.c
 raylib/examples/starfighter

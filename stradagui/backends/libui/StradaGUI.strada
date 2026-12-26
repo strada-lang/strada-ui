@@ -5,7 +5,7 @@
 package StradaGUI;
 version "1.0.0";
 
-use libui;
+use StradaGUI::LibUI;
 
 our int $g_win = 0;
 our int $g_closed = 0;
@@ -19,13 +19,13 @@ func backend() str {
 }
 
 func run_app(str $app_id, str $title, int $w, int $h, scalar $on_ready) int {
-    libui::init_or_die();
+    StradaGUI::LibUI::init_or_die();
     $g_closed = 0;
     $g_on_closing = undef;
-    my int $win = libui::new_window($title, $w, $h, 0);
+    my int $win = StradaGUI::LibUI::new_window($title, $w, $h, 0);
     $g_win = $win;
-    libui::window_set_margined($win, 1);
-    libui::window_on_closing($win, func (int $wd) int {
+    StradaGUI::LibUI::window_set_margined($win, 1);
+    StradaGUI::LibUI::window_on_closing($win, func (int $wd) int {
         if (defined($g_on_closing)) {
             my int $allow = int($g_on_closing->($wd));
             if ($allow == 0) {
@@ -34,7 +34,7 @@ func run_app(str $app_id, str $title, int $w, int $h, scalar $on_ready) int {
         }
         $g_closed = 1;
         $g_win = 0;
-        libui::quit();
+        StradaGUI::LibUI::quit();
         return 1;
     });
 
@@ -42,50 +42,50 @@ func run_app(str $app_id, str $title, int $w, int $h, scalar $on_ready) int {
         $on_ready->($win);
     }
 
-    libui::control_show($win);
-    libui::run();
+    StradaGUI::LibUI::control_show($win);
+    StradaGUI::LibUI::run();
 
     $g_on_closing = undef;
     if ($g_closed == 0 && $g_win != 0) {
-        libui::control_destroy($g_win);
+        StradaGUI::LibUI::control_destroy($g_win);
         $g_win = 0;
         $g_closed = 1;
     }
-    libui::uninit();
+    StradaGUI::LibUI::uninit();
     return 0;
 }
 
 func quit() void {
-    libui::quit();
+    StradaGUI::LibUI::quit();
 }
 
 func queue_main(scalar $cb) void {
-    libui::queue_main($cb);
+    StradaGUI::LibUI::queue_main($cb);
 }
 
 func timer(int $ms, scalar $cb) void {
-    libui::timer($ms > 0 ? $ms : 16, $cb);
+    StradaGUI::LibUI::timer($ms > 0 ? $ms : 16, $cb);
 }
 
 # Window & Dialogs
 func window_set_title(int $win, str $title) void {
-    libui::window_set_title($win, $title);
+    StradaGUI::LibUI::window_set_title($win, $title);
 }
 
 func window_get_title(int $win) str {
-    return libui::window_title($win);
+    return StradaGUI::LibUI::window_title($win);
 }
 
 func window_set_child(int $win, int $child) void {
-    libui::window_set_child($win, $child);
+    StradaGUI::LibUI::window_set_child($win, $child);
 }
 
 func window_set_fullscreen(int $win, int $fs) void {
-    libui::window_set_fullscreen($win, $fs ? 1 : 0);
+    StradaGUI::LibUI::window_set_fullscreen($win, $fs ? 1 : 0);
 }
 
 func window_is_fullscreen(int $win) int {
-    return libui::window_fullscreen($win);
+    return StradaGUI::LibUI::window_fullscreen($win);
 }
 
 func window_close(int $win) void {
@@ -93,8 +93,8 @@ func window_close(int $win) void {
         $g_closed = 1;
         $g_win = 0;
     }
-    libui::control_destroy($win);
-    libui::quit();
+    StradaGUI::LibUI::control_destroy($win);
+    StradaGUI::LibUI::quit();
 }
 
 func window_on_closing(int $win, scalar $cb) void {
@@ -102,33 +102,33 @@ func window_on_closing(int $win, scalar $cb) void {
 }
 
 func alert(int $win, str $title, str $message) void {
-    libui::msg_box($win, $title, $message);
+    StradaGUI::LibUI::msg_box($win, $title, $message);
 }
 
 func alert_error(int $win, str $title, str $message) void {
-    libui::msg_box_error($win, $title, $message);
+    StradaGUI::LibUI::msg_box_error($win, $title, $message);
 }
 
 # Containers: Box, Grid, Tabs
 func new_vbox(int $spacing) int {
-    my int $b = libui::new_vertical_box();
-    libui::box_set_padded($b, $spacing > 0 ? 1 : 0);
+    my int $b = StradaGUI::LibUI::new_vertical_box();
+    StradaGUI::LibUI::box_set_padded($b, $spacing > 0 ? 1 : 0);
     return $b;
 }
 
 func new_hbox(int $spacing) int {
-    my int $b = libui::new_horizontal_box();
-    libui::box_set_padded($b, $spacing > 0 ? 1 : 0);
+    my int $b = StradaGUI::LibUI::new_horizontal_box();
+    StradaGUI::LibUI::box_set_padded($b, $spacing > 0 ? 1 : 0);
     return $b;
 }
 
 func box_append(int $box, int $child, int $expand) void {
-    libui::box_append($box, $child, $expand);
+    StradaGUI::LibUI::box_append($box, $child, $expand);
 }
 
 func new_grid(int $spacing) int {
-    my int $g = libui::new_grid();
-    libui::grid_set_padded($g, $spacing > 0 ? 1 : 0);
+    my int $g = StradaGUI::LibUI::new_grid();
+    StradaGUI::LibUI::grid_set_padded($g, $spacing > 0 ? 1 : 0);
     return $g;
 }
 
@@ -136,240 +136,240 @@ func grid_attach(int $grid, int $child, int $col, int $row, int $col_span, int $
     my int $xs = $col_span > 0 ? $col_span : 1;
     my int $ys = $row_span > 0 ? $row_span : 1;
     my int $ex = $expand != 0 ? 1 : 0;
-    libui::grid_append($grid, $child, $col, $row, $xs, $ys, 1, 0, $ex, 0);
+    StradaGUI::LibUI::grid_append($grid, $child, $col, $row, $xs, $ys, 1, 0, $ex, 0);
 }
 
 func new_tabs() int {
-    return libui::new_tab();
+    return StradaGUI::LibUI::new_tab();
 }
 
 func tabs_append(int $tabs, str $title, int $child) void {
-    my int $idx = libui::tab_num_pages($tabs);
-    libui::tab_append($tabs, $title, $child);
-    libui::tab_set_margined($tabs, $idx, 1);
+    my int $idx = StradaGUI::LibUI::tab_num_pages($tabs);
+    StradaGUI::LibUI::tab_append($tabs, $title, $child);
+    StradaGUI::LibUI::tab_set_margined($tabs, $idx, 1);
 }
 
 func tabs_num_pages(int $tabs) int {
-    return libui::tab_num_pages($tabs);
+    return StradaGUI::LibUI::tab_num_pages($tabs);
 }
 
 func tabs_selected(int $tabs) int {
-    return libui::tab_selected($tabs);
+    return StradaGUI::LibUI::tab_selected($tabs);
 }
 
 func tabs_set_selected(int $tabs, int $idx) void {
-    libui::tab_set_selected($tabs, $idx);
+    StradaGUI::LibUI::tab_set_selected($tabs, $idx);
 }
 
 func tabs_on_changed(int $tabs, scalar $cb) void {
-    libui::tab_on_selected($tabs, func (int $tb) void {
+    StradaGUI::LibUI::tab_on_selected($tabs, func (int $tb) void {
         if (defined($cb)) {
-            $cb->($tb, libui::tab_selected($tb));
+            $cb->($tb, StradaGUI::LibUI::tab_selected($tb));
         }
     });
 }
 
 # Data Table
 func new_table(scalar $columns, int $editable) int {
-    return libui::new_table($columns, $editable);
+    return StradaGUI::LibUI::new_table($columns, $editable);
 }
 
 func table_append_row(int $t, scalar $row) int {
-    return libui::table_append_row($t, $row);
+    return StradaGUI::LibUI::table_append_row($t, $row);
 }
 
 func table_set_cell(int $t, int $row, int $col, str $val) void {
-    libui::table_set_cell($t, $row, $col, $val);
+    StradaGUI::LibUI::table_set_cell($t, $row, $col, $val);
 }
 
 func table_get_cell(int $t, int $row, int $col) str {
-    return libui::table_get_cell($t, $row, $col);
+    return StradaGUI::LibUI::table_get_cell($t, $row, $col);
 }
 
 func table_delete_row(int $t, int $row) void {
-    libui::table_delete_row($t, $row);
+    StradaGUI::LibUI::table_delete_row($t, $row);
 }
 
 func table_clear(int $t) void {
-    libui::table_clear($t);
+    StradaGUI::LibUI::table_clear($t);
 }
 
 func table_num_rows(int $t) int {
-    return libui::table_num_rows($t);
+    return StradaGUI::LibUI::table_num_rows($t);
 }
 
 func table_num_columns(int $t) int {
-    return libui::table_num_columns($t);
+    return StradaGUI::LibUI::table_num_columns($t);
 }
 
 func table_on_row_clicked(int $t, scalar $cb) void {
-    libui::table_on_row_clicked($t, $cb);
+    StradaGUI::LibUI::table_on_row_clicked($t, $cb);
 }
 
 # Controls
 func new_label(str $text) int {
-    return libui::new_label($text);
+    return StradaGUI::LibUI::new_label($text);
 }
 
 func label_get_text(int $l) str {
-    return libui::label_text($l);
+    return StradaGUI::LibUI::label_text($l);
 }
 
 func label_set_text(int $l, str $text) void {
-    libui::label_set_text($l, $text);
+    StradaGUI::LibUI::label_set_text($l, $text);
 }
 
 func new_button(str $text) int {
-    return libui::new_button($text);
+    return StradaGUI::LibUI::new_button($text);
 }
 
 func button_get_text(int $b) str {
-    return libui::button_text($b);
+    return StradaGUI::LibUI::button_text($b);
 }
 
 func button_set_text(int $b, str $text) void {
-    libui::button_set_text($b, $text);
+    StradaGUI::LibUI::button_set_text($b, $text);
 }
 
 func button_on_click(int $b, scalar $cb) void {
-    libui::button_on_clicked($b, $cb);
+    StradaGUI::LibUI::button_on_clicked($b, $cb);
 }
 
 func new_entry() int {
-    return libui::new_entry();
+    return StradaGUI::LibUI::new_entry();
 }
 
 func new_password_entry() int {
-    return libui::new_password_entry();
+    return StradaGUI::LibUI::new_password_entry();
 }
 
 func entry_get_text(int $e) str {
-    return libui::entry_text($e);
+    return StradaGUI::LibUI::entry_text($e);
 }
 
 func entry_set_text(int $e, str $text) void {
-    libui::entry_set_text($e, $text);
+    StradaGUI::LibUI::entry_set_text($e, $text);
 }
 
 func entry_on_changed(int $e, scalar $cb) void {
-    libui::entry_on_changed($e, $cb);
+    StradaGUI::LibUI::entry_on_changed($e, $cb);
 }
 
 func new_textarea() int {
-    return libui::new_multiline_entry();
+    return StradaGUI::LibUI::new_multiline_entry();
 }
 
 func textarea_get_text(int $t) str {
-    return libui::multiline_entry_text($t);
+    return StradaGUI::LibUI::multiline_entry_text($t);
 }
 
 func textarea_set_text(int $t, str $text) void {
-    libui::multiline_entry_set_text($t, $text);
+    StradaGUI::LibUI::multiline_entry_set_text($t, $text);
 }
 
 func textarea_on_changed(int $t, scalar $cb) void {
-    libui::multiline_entry_on_changed($t, $cb);
+    StradaGUI::LibUI::multiline_entry_on_changed($t, $cb);
 }
 
 func new_checkbox(str $text) int {
-    return libui::new_checkbox($text);
+    return StradaGUI::LibUI::new_checkbox($text);
 }
 
 func checkbox_get_checked(int $c) int {
-    return libui::checkbox_checked($c);
+    return StradaGUI::LibUI::checkbox_checked($c);
 }
 
 func checkbox_set_checked(int $c, int $checked) void {
-    libui::checkbox_set_checked($c, $checked);
+    StradaGUI::LibUI::checkbox_set_checked($c, $checked);
 }
 
 func checkbox_on_toggled(int $c, scalar $cb) void {
-    libui::checkbox_on_toggled($c, $cb);
+    StradaGUI::LibUI::checkbox_on_toggled($c, $cb);
 }
 
 func new_slider(int $min, int $max) int {
-    return libui::new_slider($min, $max);
+    return StradaGUI::LibUI::new_slider($min, $max);
 }
 
 func slider_get_value(int $s) int {
-    return libui::slider_value($s);
+    return StradaGUI::LibUI::slider_value($s);
 }
 
 func slider_set_value(int $s, int $val) void {
-    libui::slider_set_value($s, $val);
+    StradaGUI::LibUI::slider_set_value($s, $val);
 }
 
 func slider_on_changed(int $s, scalar $cb) void {
-    libui::slider_on_changed($s, $cb);
+    StradaGUI::LibUI::slider_on_changed($s, $cb);
 }
 
 func new_spinbox(int $min, int $max) int {
-    return libui::new_spinbox($min, $max);
+    return StradaGUI::LibUI::new_spinbox($min, $max);
 }
 
 func spinbox_get_value(int $s) int {
-    return libui::spinbox_value($s);
+    return StradaGUI::LibUI::spinbox_value($s);
 }
 
 func spinbox_set_value(int $s, int $val) void {
-    libui::spinbox_set_value($s, $val);
+    StradaGUI::LibUI::spinbox_set_value($s, $val);
 }
 
 func spinbox_on_changed(int $s, scalar $cb) void {
-    libui::spinbox_on_changed($s, $cb);
+    StradaGUI::LibUI::spinbox_on_changed($s, $cb);
 }
 
 func new_progress() int {
-    return libui::new_progress_bar();
+    return StradaGUI::LibUI::new_progress_bar();
 }
 
 func progress_set_value(int $p, int $pct) void {
-    libui::progress_bar_set_value($p, $pct);
+    StradaGUI::LibUI::progress_bar_set_value($p, $pct);
 }
 
 func progress_get_value(int $p) int {
-    return libui::progress_bar_value($p);
+    return StradaGUI::LibUI::progress_bar_value($p);
 }
 
 func new_dropdown(scalar $options) int {
-    my int $c = libui::new_combobox();
+    my int $c = StradaGUI::LibUI::new_combobox();
     if (defined($options) && ref($options) eq "ARRAY") {
         my int $n = size($options);
         for (my int $i = 0; $i < $n; $i = $i + 1) {
-            libui::combobox_append($c, "" . $options->[$i]);
+            StradaGUI::LibUI::combobox_append($c, "" . $options->[$i]);
         }
         if ($n > 0) {
-            libui::combobox_set_selected($c, 0);
+            StradaGUI::LibUI::combobox_set_selected($c, 0);
         }
     }
     return $c;
 }
 
 func dropdown_get_selected(int $d) int {
-    return libui::combobox_selected($d);
+    return StradaGUI::LibUI::combobox_selected($d);
 }
 
 func dropdown_set_selected(int $d, int $idx) void {
-    libui::combobox_set_selected($d, $idx);
+    StradaGUI::LibUI::combobox_set_selected($d, $idx);
 }
 
 func dropdown_on_changed(int $d, scalar $cb) void {
-    libui::combobox_on_selected($d, $cb);
+    StradaGUI::LibUI::combobox_on_selected($d, $cb);
 }
 
 func new_separator(int $vertical) int {
     if ($vertical != 0) {
-        return libui::new_vertical_separator();
+        return StradaGUI::LibUI::new_vertical_separator();
     }
-    return libui::new_horizontal_separator();
+    return StradaGUI::LibUI::new_horizontal_separator();
 }
 
 func new_calendar() int {
-    return libui::new_date_picker();
+    return StradaGUI::LibUI::new_date_picker();
 }
 
 func calendar_get_date(int $c) str {
-    my scalar $tm = libui::date_time_picker_time($c);
+    my scalar $tm = StradaGUI::LibUI::date_time_picker_time($c);
     if (!defined($tm)) { return ""; }
     my int $y = int($tm->{"year"} // 2026);
     my int $m = int($tm->{"mon"} // 1);
@@ -378,31 +378,31 @@ func calendar_get_date(int $c) str {
 }
 
 func calendar_set_date(int $c, int $year, int $month, int $day) void {
-    libui::date_time_picker_set_time($c, { "year" => $year, "mon" => $month, "mday" => $day, "hour" => 12, "min" => 0, "sec" => 0 });
+    StradaGUI::LibUI::date_time_picker_set_time($c, { "year" => $year, "mon" => $month, "mday" => $day, "hour" => 12, "min" => 0, "sec" => 0 });
 }
 
 func calendar_on_changed(int $c, scalar $cb) void {
-    libui::date_time_picker_on_changed($c, $cb);
+    StradaGUI::LibUI::date_time_picker_on_changed($c, $cb);
 }
 
 func new_time_picker() int {
-    return libui::new_time_picker();
+    return StradaGUI::LibUI::new_time_picker();
 }
 
 func time_picker_on_changed(int $t, scalar $cb) void {
-    libui::date_time_picker_on_changed($t, $cb);
+    StradaGUI::LibUI::date_time_picker_on_changed($t, $cb);
 }
 
 func new_color_picker() int {
-    return libui::new_color_button();
+    return StradaGUI::LibUI::new_color_button();
 }
 
 func color_picker_set_rgb(int $c, num $r, num $g, num $b) void {
-    libui::color_button_set_color($c, $r, $g, $b, 1.0);
+    StradaGUI::LibUI::color_button_set_color($c, $r, $g, $b, 1.0);
 }
 
 func color_picker_get_hex(int $c) str {
-    my scalar $col = libui::color_button_color($c);
+    my scalar $col = StradaGUI::LibUI::color_button_color($c);
     if (!defined($col)) { return "#000000"; }
     my int $ri = int((0.0 + ($col->{"r"} // 0.0)) * 255.0 + 0.5);
     my int $gi = int((0.0 + ($col->{"g"} // 0.0)) * 255.0 + 0.5);
@@ -414,126 +414,126 @@ func color_picker_get_hex(int $c) str {
 }
 
 func color_picker_on_changed(int $c, scalar $cb) void {
-    libui::color_button_on_changed($c, $cb);
+    StradaGUI::LibUI::color_button_on_changed($c, $cb);
 }
 
 func new_search_entry() int {
-    return libui::new_search_entry();
+    return StradaGUI::LibUI::new_search_entry();
 }
 
 func new_link(str $uri, str $label) int {
-    my int $b = libui::new_button(length($label) > 0 ? $label : $uri);
-    libui::control_set_text_style($b, "", 0.0, 0, 0, 0.23, 0.51, 0.96, 1, 0);
+    my int $b = StradaGUI::LibUI::new_button(length($label) > 0 ? $label : $uri);
+    StradaGUI::LibUI::control_set_text_style($b, "", 0.0, 0, 0, 0.23, 0.51, 0.96, 1, 0);
     return $b;
 }
 
 func new_group(str $title) int {
-    my int $g = libui::new_group($title);
-    libui::group_set_margined($g, 1);
+    my int $g = StradaGUI::LibUI::new_group($title);
+    StradaGUI::LibUI::group_set_margined($g, 1);
     return $g;
 }
 
 func group_set_child(int $g, int $child) void {
-    libui::group_set_child($g, $child);
+    StradaGUI::LibUI::group_set_child($g, $child);
 }
 
 func widget_set_text_style(int $w, str $family, num $size, int $bold, int $italic,
                            num $r, num $g, num $b, int $use_color, int $align) void {
-    libui::control_set_text_style($w, $family, $size, $bold, $italic, $r, $g, $b, $use_color, $align);
+    StradaGUI::LibUI::control_set_text_style($w, $family, $size, $bold, $italic, $r, $g, $b, $use_color, $align);
 }
 
 func new_image(str $path, str $alt) int {
-    my int $b = libui::new_button(length($alt) > 0 ? $alt : "[Image]");
+    my int $b = StradaGUI::LibUI::new_button(length($alt) > 0 ? $alt : "[Image]");
     if (length(trim($path)) > 0) {
-        libui::control_set_image_from_file($b, $path);
+        StradaGUI::LibUI::control_set_image_from_file($b, $path);
     }
     return $b;
 }
 
 func new_spinner(int $active) int {
-    my int $p = libui::new_progress_bar();
-    libui::progress_bar_set_value($p, $active != 0 ? -1 : 0);
+    my int $p = StradaGUI::LibUI::new_progress_bar();
+    StradaGUI::LibUI::progress_bar_set_value($p, $active != 0 ? -1 : 0);
     return $p;
 }
 
 func spinner_set_active(int $s, int $active) void {
-    libui::progress_bar_set_value($s, $active != 0 ? -1 : 0);
+    StradaGUI::LibUI::progress_bar_set_value($s, $active != 0 ? -1 : 0);
 }
 
 func new_combobox(scalar $options) int {
-    my int $cb = libui::new_editable_combobox();
+    my int $cb = StradaGUI::LibUI::new_editable_combobox();
     if (defined($options)) {
         my int $n = size($options);
         for (my int $i = 0; $i < $n; $i = $i + 1) {
-            libui::editable_combobox_append($cb, "" . $options->[$i]);
+            StradaGUI::LibUI::editable_combobox_append($cb, "" . $options->[$i]);
         }
     }
     return $cb;
 }
 
 func combobox_get_text(int $c) str {
-    return libui::editable_combobox_text($c);
+    return StradaGUI::LibUI::editable_combobox_text($c);
 }
 
 func combobox_set_text(int $c, str $txt) void {
-    libui::editable_combobox_set_text($c, $txt);
+    StradaGUI::LibUI::editable_combobox_set_text($c, $txt);
 }
 
 func combobox_on_changed(int $c, scalar $cb) void {
-    libui::editable_combobox_on_changed($c, $cb);
+    StradaGUI::LibUI::editable_combobox_on_changed($c, $cb);
 }
 
 func new_listbox(scalar $items) int {
-    my int $t = libui::new_table(["Items"], 0);
-    libui::table_set_header_visible($t, 0);
+    my int $t = StradaGUI::LibUI::new_table(["Items"], 0);
+    StradaGUI::LibUI::table_set_header_visible($t, 0);
     if (defined($items)) {
         my int $n = size($items);
         for (my int $i = 0; $i < $n; $i = $i + 1) {
-            libui::table_append_row($t, ["" . $items->[$i]]);
+            StradaGUI::LibUI::table_append_row($t, ["" . $items->[$i]]);
         }
     }
     return $t;
 }
 
 func listbox_on_selected(int $lb, scalar $cb) void {
-    libui::table_on_row_clicked($lb, $cb);
+    StradaGUI::LibUI::table_on_row_clicked($lb, $cb);
 }
 
 func new_font_picker() int {
-    return libui::new_font_button();
+    return StradaGUI::LibUI::new_font_button();
 }
 
 func font_picker_get_font(int $f) str {
-    my scalar $fd = libui::font_button_font($f);
+    my scalar $fd = StradaGUI::LibUI::font_button_font($f);
     if (!defined($fd)) { return ""; }
     return ("" . ($fd->{"family"} // "")) . " " . int($fd->{"size"} // 13);
 }
 
 func font_picker_on_changed(int $f, scalar $cb) void {
-    libui::font_button_on_changed($f, $cb);
+    StradaGUI::LibUI::font_button_on_changed($f, $cb);
 }
 
 func new_datetime_picker() int {
-    return libui::new_date_time_picker();
+    return StradaGUI::LibUI::new_date_time_picker();
 }
 
 func datetime_picker_on_changed(int $d, scalar $cb) void {
-    libui::date_time_picker_on_changed($d, $cb);
+    StradaGUI::LibUI::date_time_picker_on_changed($d, $cb);
 }
 
 func new_toggle_button(str $label, int $active) int {
     my str $txt = ($active != 0 ? "✓ " : "○ ") . $label;
-    my int $b = libui::new_button($txt);
+    my int $b = StradaGUI::LibUI::new_button($txt);
     my str $k = "" . $b;
     $g_toggles{$k} = $active != 0 ? 1 : 0;
     $g_toggle_lbls{$k} = $label;
-    libui::button_on_clicked($b, func (int $btn) void {
+    StradaGUI::LibUI::button_on_clicked($b, func (int $btn) void {
         my str $bk = "" . $btn;
         my int $cur = int($g_toggles{$bk} // 0);
         my int $nxt = $cur != 0 ? 0 : 1;
         $g_toggles{$bk} = $nxt;
         my str $lbl = "" . ($g_toggle_lbls{$bk} // "Toggle");
-        libui::button_set_text($btn, ($nxt != 0 ? "✓ " : "○ ") . $lbl);
+        StradaGUI::LibUI::button_set_text($btn, ($nxt != 0 ? "✓ " : "○ ") . $lbl);
         if (exists(\%g_toggle_cbs, $bk) && defined($g_toggle_cbs{$bk})) {
             $g_toggle_cbs{$bk}->($btn);
         }
@@ -550,7 +550,7 @@ func toggle_button_set_active(int $t, int $active) void {
     my int $a = $active != 0 ? 1 : 0;
     $g_toggles{$k} = $a;
     my str $lbl = "" . ($g_toggle_lbls{$k} // "Toggle");
-    libui::button_set_text($t, ($a != 0 ? "✓ " : "○ ") . $lbl);
+    StradaGUI::LibUI::button_set_text($t, ($a != 0 ? "✓ " : "○ ") . $lbl);
 }
 
 func toggle_button_on_toggled(int $t, scalar $cb) void {
@@ -558,210 +558,210 @@ func toggle_button_on_toggled(int $t, scalar $cb) void {
 }
 
 func new_expander(str $title, int $expanded, int $child) int {
-    my int $box = libui::new_vertical_box();
-    libui::box_set_padded($box, 1);
-    my int $hdr = libui::new_button(($expanded != 0 ? "▾ " : "▸ ") . $title);
-    my int $body = libui::new_vertical_box();
-    libui::box_append($body, $child, 1);
+    my int $box = StradaGUI::LibUI::new_vertical_box();
+    StradaGUI::LibUI::box_set_padded($box, 1);
+    my int $hdr = StradaGUI::LibUI::new_button(($expanded != 0 ? "▾ " : "▸ ") . $title);
+    my int $body = StradaGUI::LibUI::new_vertical_box();
+    StradaGUI::LibUI::box_append($body, $child, 1);
     if ($expanded == 0) {
-        libui::control_hide($body);
+        StradaGUI::LibUI::control_hide($body);
     }
     my hash %est = ("exp" => ($expanded != 0 ? 1 : 0), "title" => $title, "body" => $body);
-    libui::button_on_clicked($hdr, func (int $b) void {
+    StradaGUI::LibUI::button_on_clicked($hdr, func (int $b) void {
         $est{"exp"} = int($est{"exp"}) != 0 ? 0 : 1;
         if (int($est{"exp"}) != 0) {
-            libui::control_show($est{"body"});
-            libui::button_set_text($b, "▾ " . $est{"title"});
+            StradaGUI::LibUI::control_show($est{"body"});
+            StradaGUI::LibUI::button_set_text($b, "▾ " . $est{"title"});
         } else {
-            libui::control_hide($est{"body"});
-            libui::button_set_text($b, "▸ " . $est{"title"});
+            StradaGUI::LibUI::control_hide($est{"body"});
+            StradaGUI::LibUI::button_set_text($b, "▸ " . $est{"title"});
         }
     });
-    libui::box_append($box, $hdr, 0);
-    libui::box_append($box, $body, 1);
+    StradaGUI::LibUI::box_append($box, $hdr, 0);
+    StradaGUI::LibUI::box_append($box, $body, 1);
     return $box;
 }
 
 func new_split(int $start_child, int $end_child, int $pos) int {
-    my int $hb = libui::new_horizontal_box();
-    libui::box_set_padded($hb, 1);
-    libui::box_append($hb, $start_child, 1);
-    libui::box_append($hb, libui::new_vertical_separator(), 0);
-    libui::box_append($hb, $end_child, 1);
+    my int $hb = StradaGUI::LibUI::new_horizontal_box();
+    StradaGUI::LibUI::box_set_padded($hb, 1);
+    StradaGUI::LibUI::box_append($hb, $start_child, 1);
+    StradaGUI::LibUI::box_append($hb, StradaGUI::LibUI::new_vertical_separator(), 0);
+    StradaGUI::LibUI::box_append($hb, $end_child, 1);
     return $hb;
 }
 
 func open_file_dialog(int $win, scalar $cb) void {
-    my scalar $p = libui::open_file($win);
+    my scalar $p = StradaGUI::LibUI::open_file($win);
     if (defined($p) && length("" . $p) > 0 && defined($cb)) {
         $cb->("" . $p);
     }
 }
 
 func widget_on_right_click(int $w, scalar $cb) void {
-    libui::control_on_right_click($w, $cb);
+    StradaGUI::LibUI::control_on_right_click($w, $cb);
 }
 
 func widget_disable_context_menu(int $w) void {
-    libui::control_disable_context_menu($w);
+    StradaGUI::LibUI::control_disable_context_menu($w);
 }
 
 func show_context_menu(int $w, scalar $items, num $x, num $y, scalar $on_select) void {
-    libui::show_context_menu($w, $items, $on_select);
+    StradaGUI::LibUI::show_context_menu($w, $items, $on_select);
 }
 
 func widget_set_tooltip(int $w, str $tip) void {
-    libui::control_set_tooltip($w, $tip);
+    StradaGUI::LibUI::control_set_tooltip($w, $tip);
 }
 
 func widget_set_enabled(int $w, int $en) void {
-    libui::control_set_enabled($w, $en);
+    StradaGUI::LibUI::control_set_enabled($w, $en);
 }
 
 func widget_set_visible(int $w, int $vis) void {
-    libui::control_set_visible($w, $vis);
+    StradaGUI::LibUI::control_set_visible($w, $vis);
 }
 
 func widget_on_double_click(int $w, scalar $cb) void {
-    libui::control_on_double_click($w, $cb);
+    StradaGUI::LibUI::control_on_double_click($w, $cb);
 }
 
 func widget_on_hover(int $w, scalar $on_enter, scalar $on_leave) void {
-    libui::control_on_hover($w, $on_enter, $on_leave);
+    StradaGUI::LibUI::control_on_hover($w, $on_enter, $on_leave);
 }
 
 func confirm(int $win, str $title, str $msg, scalar $cb) void {
-    my int $ok = libui::dialog_confirm($win, $title, $msg);
+    my int $ok = StradaGUI::LibUI::dialog_confirm($win, $title, $msg);
     if (defined($cb)) { $cb->($ok); }
 }
 
 func prompt(int $win, str $title, str $msg, str $default_val, scalar $cb) void {
-    my scalar $ans = libui::dialog_prompt($win, $title, $msg, $default_val);
+    my scalar $ans = StradaGUI::LibUI::dialog_prompt($win, $title, $msg, $default_val);
     if (defined($cb)) { $cb->($ans); }
 }
 
 func save_file_dialog(int $win, scalar $cb) void {
-    my scalar $p = libui::save_file($win);
+    my scalar $p = StradaGUI::LibUI::save_file($win);
     if (defined($p) && length("" . $p) > 0 && defined($cb)) {
         $cb->("" . $p);
     }
 }
 
 func new_browser(str $url, int $height) int {
-    return libui::new_browser($url, $height);
+    return StradaGUI::LibUI::new_browser($url, $height);
 }
 
 func browser_load_url(int $b, str $url) void {
-    libui::browser_load_url($b, $url);
+    StradaGUI::LibUI::browser_load_url($b, $url);
 }
 
 func browser_set_html(int $b, str $html) void {
-    libui::browser_set_html($b, $html);
+    StradaGUI::LibUI::browser_set_html($b, $html);
 }
 
 func browser_eval_js(int $b, str $js) void {
-    libui::browser_eval_js($b, $js);
+    StradaGUI::LibUI::browser_eval_js($b, $js);
 }
 
 func browser_go_back(int $b) void {
-    libui::browser_go_back($b);
+    StradaGUI::LibUI::browser_go_back($b);
 }
 
 func browser_go_forward(int $b) void {
-    libui::browser_go_forward($b);
+    StradaGUI::LibUI::browser_go_forward($b);
 }
 
 func browser_reload(int $b) void {
-    libui::browser_reload($b);
+    StradaGUI::LibUI::browser_reload($b);
 }
 
 func browser_get_url(int $b) str {
-    return libui::browser_get_url($b);
+    return StradaGUI::LibUI::browser_get_url($b);
 }
 
 # Classic VB / WinForms Dialog & Runtime Control Helpers
 func window_set_resizable(int $win, int $res) void {
-    libui::window_set_resizeable($win, $res != 0 ? 1 : 0);
+    StradaGUI::LibUI::window_set_resizeable($win, $res != 0 ? 1 : 0);
 }
 
 func window_center(int $win) void {
-    libui::window_center($win);
+    StradaGUI::LibUI::window_center($win);
 }
 
 func window_set_accept_button(int $win, int $btn) void {
     if ($btn != 0) {
-        libui::button_set_key_equivalent($btn, "\r");
+        StradaGUI::LibUI::button_set_key_equivalent($btn, "\r");
     }
 }
 
 func window_set_cancel_button(int $win, int $btn) void {
     if ($btn != 0) {
-        libui::button_set_key_equivalent($btn, "\x1b");
+        StradaGUI::LibUI::button_set_key_equivalent($btn, "\x1b");
     }
 }
 
 func window_on_key_down(int $win, scalar $cb) void {
-    libui::window_on_key_down($win, $cb);
+    StradaGUI::LibUI::window_on_key_down($win, $cb);
 }
 
 func widget_focus(int $w) void {
-    libui::control_focus($w);
+    StradaGUI::LibUI::control_focus($w);
 }
 
 func widget_set_image(int $w, str $path) void {
-    libui::control_set_image_from_file($w, $path);
+    StradaGUI::LibUI::control_set_image_from_file($w, $path);
 }
 
 func dropdown_append(int $d, str $item) void {
-    libui::combobox_append($d, $item);
+    StradaGUI::LibUI::combobox_append($d, $item);
 }
 
 func dropdown_clear(int $d) void {
-    libui::combobox_clear($d);
+    StradaGUI::LibUI::combobox_clear($d);
 }
 
 func listbox_append(int $lb, str $item) void {
-    libui::table_append_row($lb, [$item]);
+    StradaGUI::LibUI::table_append_row($lb, [$item]);
 }
 
 func listbox_clear(int $lb) void {
-    libui::table_clear($lb);
+    StradaGUI::LibUI::table_clear($lb);
 }
 
 func listbox_get_selected(int $lb) int {
-    return libui::table_selected_row($lb);
+    return StradaGUI::LibUI::table_selected_row($lb);
 }
 
 func listbox_set_selected(int $lb, int $idx) void {
-    libui::table_set_selected_row($lb, $idx);
+    StradaGUI::LibUI::table_set_selected_row($lb, $idx);
 }
 
 func table_get_selected_row(int $t) int {
-    return libui::table_selected_row($t);
+    return StradaGUI::LibUI::table_selected_row($t);
 }
 
 func new_treeview(str $title) int {
-    return libui::new_treeview($title);
+    return StradaGUI::LibUI::new_treeview($title);
 }
 
 func treeview_add_node(int $tv, str $node_id, str $label, int $depth) void {
-    libui::treeview_add_node($tv, $node_id, $label, $depth);
+    StradaGUI::LibUI::treeview_add_node($tv, $node_id, $label, $depth);
 }
 
 func treeview_clear(int $tv) void {
-    libui::treeview_clear($tv);
+    StradaGUI::LibUI::treeview_clear($tv);
 }
 
 func treeview_selected_id(int $tv) str {
-    return libui::treeview_selected_id($tv);
+    return StradaGUI::LibUI::treeview_selected_id($tv);
 }
 
 func treeview_selected_index(int $tv) int {
-    return libui::treeview_selected_index($tv);
+    return StradaGUI::LibUI::treeview_selected_index($tv);
 }
 
 func treeview_on_selected(int $tv, scalar $cb) void {
-    libui::treeview_on_selected($tv, $cb);
+    StradaGUI::LibUI::treeview_on_selected($tv, $cb);
 }
 
 # ============================================================================
@@ -769,58 +769,58 @@ func treeview_on_selected(int $tv, scalar $cb) void {
 # ============================================================================
 
 func clipboard_get_text() str {
-    return libui::clipboard_get_text();
+    return StradaGUI::LibUI::clipboard_get_text();
 }
 
 func clipboard_set_text(str $text) int {
-    return libui::clipboard_set_text($text);
+    return StradaGUI::LibUI::clipboard_set_text($text);
 }
 
 func is_dark_mode() int {
-    return libui::is_dark_mode();
+    return StradaGUI::LibUI::is_dark_mode();
 }
 
 func notify(str $title, str $body) int {
-    return libui::notify($title, $body);
+    return StradaGUI::LibUI::notify($title, $body);
 }
 
 func open_url(str $url) int {
-    return libui::open_url($url);
+    return StradaGUI::LibUI::open_url($url);
 }
 
 func reveal_in_file_manager(str $path) int {
-    return libui::reveal_in_file_manager($path);
+    return StradaGUI::LibUI::reveal_in_file_manager($path);
 }
 
 func open_folder_dialog(int $parent, str $title, scalar $cb) void {
-    my str $res = libui::open_folder_dialog($parent, $title);
+    my str $res = StradaGUI::LibUI::open_folder_dialog($parent, $title);
     if (defined($cb)) { $cb->($res); }
 }
 
 func open_file_dialog_filtered(int $parent, str $title, str $filters, int $allow_multiple, scalar $cb) void {
-    my str $res = libui::open_file_filtered($parent, $title, $filters, $allow_multiple);
+    my str $res = StradaGUI::LibUI::open_file_filtered($parent, $title, $filters, $allow_multiple);
     if (defined($cb)) { $cb->($res); }
 }
 
 func save_file_dialog_filtered(int $parent, str $title, str $default_name, str $filters, scalar $cb) void {
-    my str $res = libui::save_file_filtered($parent, $title, $default_name, $filters);
+    my str $res = StradaGUI::LibUI::save_file_filtered($parent, $title, $default_name, $filters);
     if (defined($cb)) { $cb->($res); }
 }
 
 func tray_create(str $title, str $tooltip, scalar $cb) int {
-    return libui::tray_create($title, $tooltip, $cb);
+    return StradaGUI::LibUI::tray_create($title, $tooltip, $cb);
 }
 
 func tray_set_title(int $tray_id, str $title) int {
-    return libui::tray_set_title($tray_id, $title);
+    return StradaGUI::LibUI::tray_set_title($tray_id, $title);
 }
 
 func tray_destroy(int $tray_id) int {
-    return libui::tray_destroy($tray_id);
+    return StradaGUI::LibUI::tray_destroy($tray_id);
 }
 
 func window_on_file_drop(int $w, scalar $cb) int {
-    return libui::window_on_file_drop($w, $cb);
+    return StradaGUI::LibUI::window_on_file_drop($w, $cb);
 }
 
 # ============================================================================
@@ -828,20 +828,20 @@ func window_on_file_drop(int $w, scalar $cb) int {
 # ============================================================================
 
 func new_scroll(int $child) int {
-    return libui::new_scroll_area($child);
+    return StradaGUI::LibUI::new_scroll_area($child);
 }
 
 func new_child_window(int $parent, str $title, int $width, int $height, int $modal) int {
-    my int $w = libui::new_window($title, $width, $height, 0);
-    libui::window_center($w);
+    my int $w = StradaGUI::LibUI::new_window($title, $width, $height, 0);
+    StradaGUI::LibUI::window_center($w);
     if ($modal) {
-        libui::window_show_modal($w, $parent);
+        StradaGUI::LibUI::window_show_modal($w, $parent);
     }
     return $w;
 }
 
 func new_canvas(int $width, int $height, scalar $draw_cb) int {
-    my int $a = libui::new_scrolling_area({
+    my int $a = StradaGUI::LibUI::new_scrolling_area({
         "draw" => func (int $area, scalar $p) void {
             if (defined($draw_cb) && defined($p)) {
                 $draw_cb->(int($p->{"context"}), $p->{"area_width"}, $p->{"area_height"});
@@ -852,70 +852,70 @@ func new_canvas(int $width, int $height, scalar $draw_cb) int {
 }
 
 func canvas_redraw(int $canvas) void {
-    libui::area_queue_redraw_all($canvas);
+    StradaGUI::LibUI::area_queue_redraw_all($canvas);
 }
 
 func canvas_clear(int $ctx, num $w, num $h, num $r, num $g, num $b, num $a) void {
-    libui::draw_fill_rect($ctx, 0.0, 0.0, $w, $h, $r, $g, $b, $a);
+    StradaGUI::LibUI::draw_fill_rect($ctx, 0.0, 0.0, $w, $h, $r, $g, $b, $a);
 }
 
 func canvas_fill_rect(int $ctx, num $x, num $y, num $w, num $h, num $r, num $g, num $b, num $a) void {
-    libui::draw_fill_rect($ctx, $x, $y, $w, $h, $r, $g, $b, $a);
+    StradaGUI::LibUI::draw_fill_rect($ctx, $x, $y, $w, $h, $r, $g, $b, $a);
 }
 
 func canvas_stroke_rect(int $ctx, num $x, num $y, num $w, num $h, num $line_w, num $r, num $g, num $b, num $a) void {
-    libui::draw_stroke_rect($ctx, $x, $y, $w, $h, $r, $g, $b, $a, $line_w);
+    StradaGUI::LibUI::draw_stroke_rect($ctx, $x, $y, $w, $h, $r, $g, $b, $a, $line_w);
 }
 
 func canvas_fill_circle(int $ctx, num $cx, num $cy, num $radius, num $r, num $g, num $b, num $a) void {
-    libui::draw_fill_circle($ctx, $cx, $cy, $radius, $r, $g, $b, $a);
+    StradaGUI::LibUI::draw_fill_circle($ctx, $cx, $cy, $radius, $r, $g, $b, $a);
 }
 
 func canvas_draw_line(int $ctx, num $x1, num $y1, num $x2, num $y2, num $line_w, num $r, num $g, num $b, num $a) void {
-    my int $p = libui::draw_new_path(libui::DRAW_FILL_WINDING());
-    libui::draw_path_new_figure($p, $x1, $y1);
-    libui::draw_path_line_to($p, $x2, $y2);
-    libui::draw_path_end($p);
-    libui::draw_stroke_solid($ctx, $p, $r, $g, $b, $a, $line_w, libui::DRAW_CAP_ROUND(), libui::DRAW_JOIN_ROUND());
-    libui::draw_free_path($p);
+    my int $p = StradaGUI::LibUI::draw_new_path(StradaGUI::LibUI::DRAW_FILL_WINDING());
+    StradaGUI::LibUI::draw_path_new_figure($p, $x1, $y1);
+    StradaGUI::LibUI::draw_path_line_to($p, $x2, $y2);
+    StradaGUI::LibUI::draw_path_end($p);
+    StradaGUI::LibUI::draw_stroke_solid($ctx, $p, $r, $g, $b, $a, $line_w, StradaGUI::LibUI::DRAW_CAP_ROUND(), StradaGUI::LibUI::DRAW_JOIN_ROUND());
+    StradaGUI::LibUI::draw_free_path($p);
 }
 
 func canvas_draw_text(int $ctx, str $text, num $x, num $y, num $size, num $r, num $g, num $b, num $a) void {
-    libui::draw_text($ctx, $text, $x, $y, 1000.0, "sans-serif", $size, $r, $g, $b, $a, libui::TEXT_ALIGN_LEFT());
+    StradaGUI::LibUI::draw_text($ctx, $text, $x, $y, 1000.0, "sans-serif", $size, $r, $g, $b, $a, StradaGUI::LibUI::TEXT_ALIGN_LEFT());
 }
 
 func new_rgba_image(int $width, int $height) int {
-    return libui::new_rgba_image($width, $height);
+    return StradaGUI::LibUI::new_rgba_image($width, $height);
 }
 
 func rgba_image_update_ptr(int $img, int $rgba_ptr, int $width, int $height) int {
-    return libui::rgba_image_update_ptr($img, $rgba_ptr, $width, $height);
+    return StradaGUI::LibUI::rgba_image_update_ptr($img, $rgba_ptr, $width, $height);
 }
 
 func rgba_image_update(int $img, str $rgba_bytes, int $width, int $height) int {
-    return libui::rgba_image_update($img, $rgba_bytes, $width, $height);
+    return StradaGUI::LibUI::rgba_image_update($img, $rgba_bytes, $width, $height);
 }
 
 func rgba_image_fill(int $img, int $r, int $g, int $b, int $a) int {
-    return libui::rgba_image_fill($img, $r, $g, $b, $a);
+    return StradaGUI::LibUI::rgba_image_fill($img, $r, $g, $b, $a);
 }
 
 func table_sort(int $t, int $col, int $ascending) void {
-    libui::table_sort_by_column($t, $col, $ascending);
+    StradaGUI::LibUI::table_sort_by_column($t, $col, $ascending);
 }
 
 func table_set_column_width(int $t, int $col, int $width) void {
-    libui::table_set_column_width($t, $col, $width);
+    StradaGUI::LibUI::table_set_column_width($t, $col, $width);
 }
 
 func textarea_get_selection(int $ta) scalar {
-    return libui::multiline_entry_get_selection($ta);
+    return StradaGUI::LibUI::multiline_entry_get_selection($ta);
 }
 
 func textarea_insert(int $ta, str $text) void {
-    libui::multiline_entry_insert($ta, $text);
+    StradaGUI::LibUI::multiline_entry_insert($ta, $text);
 }
 
 func window_add_shortcut(int $w, str $shortcut, scalar $cb) int {
-    return libui::window_add_shortcut($w, $shortcut, $cb);
+    return StradaGUI::LibUI::window_add_shortcut($w, $shortcut, $cb);
 }

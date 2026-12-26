@@ -49,30 +49,32 @@ $(LIBUI_A): $(LIBUI_DIR)/ui.h
 		(test -d build || $(MESON) setup build --buildtype=release --default-library=static -Dexamples=false -Dtests=false) && \
 		$(NINJA) -C build
 
-# Build sibling libui.o so programs using `use libui;` link cleanly without re-compiling libui.strada
-lib: libui.o
+# Build sibling LibUI.o so programs using `use StradaGUI::LibUI;` link cleanly without re-compiling it
+MODULE = StradaGUI/LibUI
 
-libui.o: libui.strada $(LIBUI_A)
-	$(STRADA) -M $(LIBUI_CFLAGS) libui.strada
+lib: $(MODULE).o
+
+$(MODULE).o: $(MODULE).strada $(LIBUI_A)
+	$(STRADA) -M $(LIBUI_CFLAGS) $< -o $@
 
 examples: $(EXAMPLES)
 
-examples/hello$(EXE_EXT): examples/hello.strada libui.o $(LIBUI_A)
-	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
+examples/hello$(EXE_EXT): examples/hello.strada $(MODULE).o $(LIBUI_A)
+	$(STRADA) -L . $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
 
-examples/gallery$(EXE_EXT): examples/gallery.strada libui.o $(LIBUI_A)
-	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
+examples/gallery$(EXE_EXT): examples/gallery.strada $(MODULE).o $(LIBUI_A)
+	$(STRADA) -L . $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
 
-examples/drawing$(EXE_EXT): examples/drawing.strada libui.o $(LIBUI_A)
-	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
+examples/drawing$(EXE_EXT): examples/drawing.strada $(MODULE).o $(LIBUI_A)
+	$(STRADA) -L . $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
 
-examples/breakout$(EXE_EXT): examples/breakout.strada libui.o $(LIBUI_A)
-	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
+examples/breakout$(EXE_EXT): examples/breakout.strada $(MODULE).o $(LIBUI_A)
+	$(STRADA) -L . $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
 
 tests: $(TESTS)
 
-t/test_libui$(EXE_EXT): t/test_libui.strada libui.o $(LIBUI_A)
-	$(STRADA) $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
+t/test_libui$(EXE_EXT): t/test_libui.strada $(MODULE).o $(LIBUI_A)
+	$(STRADA) -L . $(LIBUI_CFLAGS) $< -o $@ $(LIBUI_LDFLAGS)
 
 test: t/test_libui$(EXE_EXT)
 	./t/test_libui$(EXE_EXT)
@@ -83,7 +85,7 @@ flags:
 	@echo "LDFLAGS: $(LIBUI_LDFLAGS)"
 
 clean:
-	rm -f libui.o libui.so libui.c $(EXAMPLES) $(TESTS)
+	rm -f $(MODULE).o $(EXAMPLES) $(TESTS)
 	rm -f examples/*.c t/*.c
 
 distclean: clean

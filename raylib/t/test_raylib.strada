@@ -1,6 +1,7 @@
 use lib ".";
-use lib "..";
-use raylib;
+use lib "../lib";
+use lib "../../lib";
+use StradaGUI::Raylib;
 
 func main() int {
     my int $passed = 0;
@@ -15,50 +16,50 @@ func main() int {
         }
     };
 
-    $ok->(raylib::KEY_SPACE() == 32 && raylib::KEY_ESCAPE() == 256, "raylib key constants match");
-    $ok->(raylib::KEY_0() == 48 && raylib::KEY_9() == 57 && raylib::KEY_A() == 65 && raylib::KEY_Z() == 90, "full alphanumeric key constants match");
-    $ok->(raylib::KEY_F1() == 290 && raylib::KEY_F12() == 301 && raylib::KEY_LEFT_SHIFT() == 340 && raylib::KEY_RIGHT_SUPER() == 347, "function and modifier key constants match");
-    $ok->(raylib::KEY_BACKSPACE() == 259 && raylib::KEY_DELETE() == 261 && raylib::KEY_HOME() == 268 && raylib::KEY_END() == 269, "navigation key constants match");
-    $ok->(raylib::check_collision_recs(0.0, 0.0, 20.0, 20.0, 10.0, 10.0, 20.0, 20.0) == 1 &&
-          raylib::check_collision_recs(0.0, 0.0, 10.0, 10.0, 50.0, 50.0, 10.0, 10.0) == 0,
+    $ok->(StradaGUI::Raylib::KEY_SPACE() == 32 && StradaGUI::Raylib::KEY_ESCAPE() == 256, "raylib key constants match");
+    $ok->(StradaGUI::Raylib::KEY_0() == 48 && StradaGUI::Raylib::KEY_9() == 57 && StradaGUI::Raylib::KEY_A() == 65 && StradaGUI::Raylib::KEY_Z() == 90, "full alphanumeric key constants match");
+    $ok->(StradaGUI::Raylib::KEY_F1() == 290 && StradaGUI::Raylib::KEY_F12() == 301 && StradaGUI::Raylib::KEY_LEFT_SHIFT() == 340 && StradaGUI::Raylib::KEY_RIGHT_SUPER() == 347, "function and modifier key constants match");
+    $ok->(StradaGUI::Raylib::KEY_BACKSPACE() == 259 && StradaGUI::Raylib::KEY_DELETE() == 261 && StradaGUI::Raylib::KEY_HOME() == 268 && StradaGUI::Raylib::KEY_END() == 269, "navigation key constants match");
+    $ok->(StradaGUI::Raylib::check_collision_recs(0.0, 0.0, 20.0, 20.0, 10.0, 10.0, 20.0, 20.0) == 1 &&
+          StradaGUI::Raylib::check_collision_recs(0.0, 0.0, 10.0, 10.0, 50.0, 50.0, 10.0, 10.0) == 0,
           "check_collision_recs detects overlap and separation");
-    $ok->(raylib::check_collision_circles(0.0, 0.0, 10.0, 15.0, 0.0, 10.0) == 1 &&
-          raylib::check_collision_circle_rec(10.0, 10.0, 8.0, 12.0, 12.0, 20.0, 20.0) == 1,
+    $ok->(StradaGUI::Raylib::check_collision_circles(0.0, 0.0, 10.0, 15.0, 0.0, 10.0) == 1 &&
+          StradaGUI::Raylib::check_collision_circle_rec(10.0, 10.0, 8.0, 12.0, 12.0, 20.0, 20.0) == 1,
           "check_collision_circles and check_collision_circle_rec work");
 
-    raylib::set_trace_log_level(raylib::LOG_ERROR());
-    raylib::set_target_fps(60);
-    raylib::init_window(320, 200, "Strada raylib Test");
-    $ok->(raylib::get_screen_width() == 320 && raylib::get_screen_height() == 200, "init_window sets dimensions");
+    StradaGUI::Raylib::set_trace_log_level(StradaGUI::Raylib::LOG_ERROR());
+    StradaGUI::Raylib::set_target_fps(60);
+    StradaGUI::Raylib::init_window(320, 200, "Strada raylib Test");
+    $ok->(StradaGUI::Raylib::get_screen_width() == 320 && StradaGUI::Raylib::get_screen_height() == 200, "init_window sets dimensions");
 
-    my int $tw = raylib::measure_text("Strada", 20);
-    raylib::begin_drawing();
-    raylib::clear_background(15, 23, 42, 255);
-    raylib::draw_rectangle(10, 10, 80, 40, 56, 189, 248, 255);
-    raylib::draw_circle(160, 100, 24.0, 244, 114, 182, 255);
-    raylib::draw_text("Strada", 20, 20, 20, 255, 255, 255, 255);
-    raylib::begin_mode_3d(4.0, 4.0, 4.0, 0.0, 0.0, 0.0, 45.0);
-    raylib::draw_grid(6, 1.0);
-    raylib::draw_cube(0.0, 0.5, 0.0, 1.0, 1.0, 1.0, 45, 212, 191, 255);
-    raylib::end_mode_3d();
-    raylib::end_drawing();
-    $ok->($tw > 0 && raylib::is_window_fullscreen() == 0, "2D + 3D frame draw and measure_text succeeded");
+    my int $tw = StradaGUI::Raylib::measure_text("Strada", 20);
+    StradaGUI::Raylib::begin_drawing();
+    StradaGUI::Raylib::clear_background(15, 23, 42, 255);
+    StradaGUI::Raylib::draw_rectangle(10, 10, 80, 40, 56, 189, 248, 255);
+    StradaGUI::Raylib::draw_circle(160, 100, 24.0, 244, 114, 182, 255);
+    StradaGUI::Raylib::draw_text("Strada", 20, 20, 20, 255, 255, 255, 255);
+    StradaGUI::Raylib::begin_mode_3d(4.0, 4.0, 4.0, 0.0, 0.0, 0.0, 45.0);
+    StradaGUI::Raylib::draw_grid(6, 1.0);
+    StradaGUI::Raylib::draw_cube(0.0, 0.5, 0.0, 1.0, 1.0, 1.0, 45, 212, 191, 255);
+    StradaGUI::Raylib::end_mode_3d();
+    StradaGUI::Raylib::end_drawing();
+    $ok->($tw > 0 && StradaGUI::Raylib::is_window_fullscreen() == 0, "2D + 3D frame draw and measure_text succeeded");
 
-    my int $rtex = raylib::load_render_texture(64, 64);
+    my int $rtex = StradaGUI::Raylib::load_render_texture(64, 64);
     $ok->($rtex > 0, "load_render_texture created off-screen target");
-    raylib::begin_texture_mode($rtex);
-    raylib::clear_background(20, 40, 80, 255);
-    raylib::draw_circle(32, 32, 16.0, 255, 200, 50, 255);
-    raylib::end_texture_mode();
-    raylib::unload_render_texture($rtex);
+    StradaGUI::Raylib::begin_texture_mode($rtex);
+    StradaGUI::Raylib::clear_background(20, 40, 80, 255);
+    StradaGUI::Raylib::draw_circle(32, 32, 16.0, 255, 200, 50, 255);
+    StradaGUI::Raylib::end_texture_mode();
+    StradaGUI::Raylib::unload_render_texture($rtex);
 
-    my int $ltex = raylib::load_texture_from_rgba(16, 16, 0);
-    $ok->($ltex > 0 && raylib::texture_width($ltex) == 16 && raylib::texture_height($ltex) == 16, "load_texture_from_rgba created 16x16 texture");
-    raylib::unload_texture($ltex);
+    my int $ltex = StradaGUI::Raylib::load_texture_from_rgba(16, 16, 0);
+    $ok->($ltex > 0 && StradaGUI::Raylib::texture_width($ltex) == 16 && StradaGUI::Raylib::texture_height($ltex) == 16, "load_texture_from_rgba created 16x16 texture");
+    StradaGUI::Raylib::unload_texture($ltex);
 
-    $ok->(raylib::get_shader_location(0, "u_time") == -1 && raylib::get_music_time_length(0) == 0.0, "shader/music invalid handle guards work");
+    $ok->(StradaGUI::Raylib::get_shader_location(0, "u_time") == -1 && StradaGUI::Raylib::get_music_time_length(0) == 0.0, "shader/music invalid handle guards work");
 
-    raylib::close_window();
+    StradaGUI::Raylib::close_window();
     $ok->(1, "close_window exited cleanly");
 
     say("1.." . ($passed + $failed));

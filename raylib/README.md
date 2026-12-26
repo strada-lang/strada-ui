@@ -1,6 +1,10 @@
-# raylib bindings for Strada
+# `StradaGUI::Raylib`: raylib for Strada
 
 Hardware-accelerated 2D & 3D game engine bindings for Strada via [raylib](https://www.raylib.com/).
+
+```strada
+use StradaGUI::Raylib;    # lib/StradaGUI/Raylib.strada
+```
 
 ## Build & Run
 

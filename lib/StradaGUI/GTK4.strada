@@ -1,46 +1,46 @@
 =head1 NAME
 
-gtk4 - Cross-platform GTK 4 GUI bindings for Strada
+StradaGUI::GTK4 - Cross-platform GTK 4 GUI bindings for Strada
 
 =head1 SYNOPSIS
 
-    use lib "/path/to/strada-ui/gtk4";
-    use gtk4;
+    use lib "/path/to/strada-ui/lib";
+    use StradaGUI::GTK4;
 
     func main() int {
-        my int $app = gtk4::application_new("org.strada.hello", 0);
+        my int $app = StradaGUI::GTK4::application_new("org.strada.hello", 0);
 
-        gtk4::application_on_activate($app, func (int $a) void {
-            my int $win = gtk4::application_window_new($a);
-            gtk4::window_set_title($win, "Hello Strada + GTK 4");
-            gtk4::window_set_default_size($win, 400, 220);
+        StradaGUI::GTK4::application_on_activate($app, func (int $a) void {
+            my int $win = StradaGUI::GTK4::application_window_new($a);
+            StradaGUI::GTK4::window_set_title($win, "Hello Strada + GTK 4");
+            StradaGUI::GTK4::window_set_default_size($win, 400, 220);
 
-            my int $vbox = gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), 12);
-            gtk4::widget_set_margins($vbox, 20);
+            my int $vbox = StradaGUI::GTK4::box_new(StradaGUI::GTK4::ORIENTATION_VERTICAL(), 12);
+            StradaGUI::GTK4::widget_set_margins($vbox, 20);
 
-            my int $label = gtk4::label_new("Click the button!");
-            my int $btn = gtk4::button_new_with_label("Click me");
+            my int $label = StradaGUI::GTK4::label_new("Click the button!");
+            my int $btn = StradaGUI::GTK4::button_new_with_label("Click me");
 
             my hash %state = ("count" => 0);
-            gtk4::button_on_clicked($btn, func (int $b) void {
+            StradaGUI::GTK4::button_on_clicked($btn, func (int $b) void {
                 $state{"count"} = $state{"count"} + 1;
-                gtk4::label_set_text($label, "Clicked " . $state{"count"} . " times");
+                StradaGUI::GTK4::label_set_text($label, "Clicked " . $state{"count"} . " times");
             });
 
-            gtk4::box_append($vbox, $label);
-            gtk4::box_append($vbox, $btn);
-            gtk4::window_set_child($win, $vbox);
-            gtk4::window_present($win);
+            StradaGUI::GTK4::box_append($vbox, $label);
+            StradaGUI::GTK4::box_append($vbox, $btn);
+            StradaGUI::GTK4::window_set_child($win, $vbox);
+            StradaGUI::GTK4::window_present($win);
         });
 
-        my int $status = gtk4::application_run($app);
-        gtk4::object_unref($app);
+        my int $status = StradaGUI::GTK4::application_run($app);
+        StradaGUI::GTK4::object_unref($app);
         return $status;
     }
 
 =head1 DESCRIPTION
 
-B<gtk4> provides Strada bindings to B<GTK 4>, supporting macOS (native Quartz/Cocoa
+B<StradaGUI::GTK4> provides Strada bindings to B<GTK 4>, supporting macOS (native Quartz/Cocoa
 backend via Homebrew), Linux (Wayland/X11), and Windows (MSYS2/MinGW64).
 
 All GObject signal callbacks, timers, idle handlers, and async dialogs retain
@@ -54,7 +54,7 @@ hashes and arrays are shared. Store mutable UI state in a hash
 
 =cut
 
-package gtk4;
+package StradaGUI::GTK4;
 version "1.0.0";
 
 __C__ {
@@ -672,7 +672,7 @@ func micro_version() int {
 }
 
 func version_string() str {
-    return "" . gtk4::major_version() . "." . gtk4::minor_version() . "." . gtk4::micro_version();
+    return "" . StradaGUI::GTK4::major_version() . "." . StradaGUI::GTK4::minor_version() . "." . StradaGUI::GTK4::micro_version();
 }
 
 func init() void {
@@ -817,11 +817,11 @@ func application_quit(int $app) void {
 }
 
 func application_on_activate(int $app, scalar $cb) int {
-    return gtk4::signal_connect($app, "activate", $cb);
+    return StradaGUI::GTK4::signal_connect($app, "activate", $cb);
 }
 
 func application_on_startup(int $app, scalar $cb) int {
-    return gtk4::signal_connect($app, "startup", $cb);
+    return StradaGUI::GTK4::signal_connect($app, "startup", $cb);
 }
 
 func application_window_new(int $app) int {
@@ -1034,7 +1034,7 @@ func window_is_fullscreen(int $w) int {
 }
 
 func window_on_close_request(int $w, scalar $cb) int {
-    return gtk4::signal_connect_bool($w, "close-request", $cb);
+    return StradaGUI::GTK4::signal_connect_bool($w, "close-request", $cb);
 }
 
 # ============================================================================
@@ -1109,10 +1109,10 @@ func widget_set_margin_end(int $w, int $m) void {
 }
 
 func widget_set_margins(int $w, int $m) void {
-    gtk4::widget_set_margin_top($w, $m);
-    gtk4::widget_set_margin_bottom($w, $m);
-    gtk4::widget_set_margin_start($w, $m);
-    gtk4::widget_set_margin_end($w, $m);
+    StradaGUI::GTK4::widget_set_margin_top($w, $m);
+    StradaGUI::GTK4::widget_set_margin_bottom($w, $m);
+    StradaGUI::GTK4::widget_set_margin_start($w, $m);
+    StradaGUI::GTK4::widget_set_margin_end($w, $m);
 }
 
 func widget_set_hexpand(int $w, int $v) void {
@@ -1531,8 +1531,8 @@ func notebook_append_page(int $nb, int $child, int $tab_label) int {
 }
 
 func notebook_append_page_text(int $nb, int $child, str $title) int {
-    my int $lbl = gtk4::label_new($title);
-    return gtk4::notebook_append_page($nb, $child, $lbl);
+    my int $lbl = StradaGUI::GTK4::label_new($title);
+    return StradaGUI::GTK4::notebook_append_page($nb, $child, $lbl);
 }
 
 func notebook_get_current_page(int $nb) int {
@@ -1931,7 +1931,7 @@ func button_set_child(int $b, int $child) void {
 }
 
 func button_on_clicked(int $b, scalar $cb) int {
-    return gtk4::signal_connect($b, "clicked", $cb);
+    return StradaGUI::GTK4::signal_connect($b, "clicked", $cb);
 }
 
 func toggle_button_new_with_label(str $label) int {
@@ -1962,7 +1962,7 @@ func toggle_button_set_active(int $b, int $active) void {
 }
 
 func toggle_button_on_toggled(int $b, scalar $cb) int {
-    return gtk4::signal_connect($b, "toggled", $cb);
+    return StradaGUI::GTK4::signal_connect($b, "toggled", $cb);
 }
 
 func check_button_new_with_label(str $label) int {
@@ -2001,7 +2001,7 @@ func check_button_set_group(int $c, int $group) void {
 }
 
 func check_button_on_toggled(int $c, scalar $cb) int {
-    return gtk4::signal_connect($c, "toggled", $cb);
+    return StradaGUI::GTK4::signal_connect($c, "toggled", $cb);
 }
 
 func switch_new() int {
@@ -2081,11 +2081,11 @@ func entry_new() int {
 }
 
 func entry_get_text(int $e) str {
-    return gtk4::editable_get_text($e);
+    return StradaGUI::GTK4::editable_get_text($e);
 }
 
 func entry_set_text(int $e, str $text) void {
-    gtk4::editable_set_text($e, $text);
+    StradaGUI::GTK4::editable_set_text($e, $text);
 }
 
 func entry_set_placeholder_text(int $e, str $ph) void {
@@ -2100,11 +2100,11 @@ func entry_set_placeholder_text(int $e, str $ph) void {
 }
 
 func entry_on_changed(int $e, scalar $cb) int {
-    return gtk4::signal_connect($e, "changed", $cb);
+    return StradaGUI::GTK4::signal_connect($e, "changed", $cb);
 }
 
 func entry_on_activate(int $e, scalar $cb) int {
-    return gtk4::signal_connect($e, "activate", $cb);
+    return StradaGUI::GTK4::signal_connect($e, "activate", $cb);
 }
 
 func password_entry_new() int {
@@ -2127,7 +2127,7 @@ func search_entry_new() int {
 }
 
 func search_entry_on_search_changed(int $e, scalar $cb) int {
-    return gtk4::signal_connect($e, "search-changed", $cb);
+    return StradaGUI::GTK4::signal_connect($e, "search-changed", $cb);
 }
 
 func text_view_new() int {
@@ -2250,7 +2250,7 @@ func spin_button_set_digits(int $s, int $digits) void {
 }
 
 func spin_button_on_value_changed(int $s, scalar $cb) int {
-    return gtk4::signal_connect($s, "value-changed", $cb);
+    return StradaGUI::GTK4::signal_connect($s, "value-changed", $cb);
 }
 
 func scale_new_with_range(int $orientation, num $min, num $max, num $step) int {
@@ -2299,7 +2299,7 @@ func scale_set_digits(int $s, int $digits) void {
 }
 
 func scale_on_value_changed(int $s, scalar $cb) int {
-    return gtk4::signal_connect($s, "value-changed", $cb);
+    return StradaGUI::GTK4::signal_connect($s, "value-changed", $cb);
 }
 
 func progress_bar_new() int {
@@ -2428,7 +2428,7 @@ func drop_down_get_selected_string(int $dd) str {
 }
 
 func drop_down_on_selected(int $dd, scalar $cb) int {
-    return gtk4::signal_connect($dd, "notify::selected", $cb);
+    return StradaGUI::GTK4::signal_connect($dd, "notify::selected", $cb);
 }
 
 func image_new_from_icon_name(str $icon) int {
@@ -3038,7 +3038,11 @@ func calendar_select_date(int $cal, int $year, int $month, int $day) void {
                                                   (gint)strada_to_int(day),
                                                   0, 0, 0.0);
             if (dt) {
+#if GTK_CHECK_VERSION(4, 20, 0)
                 gtk_calendar_set_date(c, dt);
+#else
+                gtk_calendar_select_day(c, dt);
+#endif
                 g_date_time_unref(dt);
             }
         }
@@ -3046,7 +3050,7 @@ func calendar_select_date(int $cal, int $year, int $month, int $day) void {
 }
 
 func calendar_on_day_selected(int $cal, scalar $cb) int {
-    return gtk4::signal_connect($cal, "day-selected", $cb);
+    return StradaGUI::GTK4::signal_connect($cal, "day-selected", $cb);
 }
 
 func color_button_new() int {
@@ -3267,7 +3271,7 @@ func show_context_menu(int $widget, scalar $items, num $x, num $y, scalar $on_se
 }
 
 func dialog_confirm(int $win, str $title, str $msg, scalar $cb) void {
-    gtk4::alert_dialog_show($win, $title, $msg, ["Cancel", "OK"], func (int $idx) void {
+    StradaGUI::GTK4::alert_dialog_show($win, $title, $msg, ["Cancel", "OK"], func (int $idx) void {
         if (defined($cb)) {
             $cb->($idx == 1 ? 1 : 0);
         }
@@ -3275,47 +3279,47 @@ func dialog_confirm(int $win, str $title, str $msg, scalar $cb) void {
 }
 
 func dialog_prompt(int $win, str $title, str $msg, str $default_val, scalar $cb) void {
-    my int $dlg = gtk4::window_new();
-    gtk4::window_set_title($dlg, $title);
-    gtk4::window_set_default_size($dlg, 360, 140);
+    my int $dlg = StradaGUI::GTK4::window_new();
+    StradaGUI::GTK4::window_set_title($dlg, $title);
+    StradaGUI::GTK4::window_set_default_size($dlg, 360, 140);
     if ($win != 0) {
-        gtk4::window_set_transient_for($dlg, $win);
-        gtk4::window_set_modal($dlg, 1);
+        StradaGUI::GTK4::window_set_transient_for($dlg, $win);
+        StradaGUI::GTK4::window_set_modal($dlg, 1);
     }
-    my int $box = gtk4::box_new(gtk4::ORIENTATION_VERTICAL(), 10);
-    gtk4::widget_set_margins($box, 14);
-    my int $lbl = gtk4::label_new($msg);
-    gtk4::label_set_xalign($lbl, 0.0);
-    my int $ent = gtk4::entry_new();
-    gtk4::editable_set_text($ent, $default_val);
-    my int $brow = gtk4::box_new(gtk4::ORIENTATION_HORIZONTAL(), 8);
-    my int $btn_ca = gtk4::button_new_with_label("Cancel");
-    my int $btn_ok = gtk4::button_new_with_label("OK");
-    gtk4::widget_add_css_class($btn_ok, "suggested-action");
-    gtk4::box_append($brow, $btn_ca);
-    gtk4::box_append($brow, $btn_ok);
-    gtk4::box_append($box, $lbl);
-    gtk4::box_append($box, $ent);
-    gtk4::box_append($box, $brow);
-    gtk4::window_set_child($dlg, $box);
+    my int $box = StradaGUI::GTK4::box_new(StradaGUI::GTK4::ORIENTATION_VERTICAL(), 10);
+    StradaGUI::GTK4::widget_set_margins($box, 14);
+    my int $lbl = StradaGUI::GTK4::label_new($msg);
+    StradaGUI::GTK4::label_set_xalign($lbl, 0.0);
+    my int $ent = StradaGUI::GTK4::entry_new();
+    StradaGUI::GTK4::editable_set_text($ent, $default_val);
+    my int $brow = StradaGUI::GTK4::box_new(StradaGUI::GTK4::ORIENTATION_HORIZONTAL(), 8);
+    my int $btn_ca = StradaGUI::GTK4::button_new_with_label("Cancel");
+    my int $btn_ok = StradaGUI::GTK4::button_new_with_label("OK");
+    StradaGUI::GTK4::widget_add_css_class($btn_ok, "suggested-action");
+    StradaGUI::GTK4::box_append($brow, $btn_ca);
+    StradaGUI::GTK4::box_append($brow, $btn_ok);
+    StradaGUI::GTK4::box_append($box, $lbl);
+    StradaGUI::GTK4::box_append($box, $ent);
+    StradaGUI::GTK4::box_append($box, $brow);
+    StradaGUI::GTK4::window_set_child($dlg, $box);
 
     my hash %done = ("v" => 0);
-    gtk4::button_on_clicked($btn_ca, func (int $b) void {
+    StradaGUI::GTK4::button_on_clicked($btn_ca, func (int $b) void {
         if ($done{"v"} == 0) {
             $done{"v"} = 1;
-            gtk4::window_destroy($dlg);
+            StradaGUI::GTK4::window_destroy($dlg);
             if (defined($cb)) { $cb->(undef); }
         }
     });
-    gtk4::button_on_clicked($btn_ok, func (int $b) void {
+    StradaGUI::GTK4::button_on_clicked($btn_ok, func (int $b) void {
         if ($done{"v"} == 0) {
             $done{"v"} = 1;
-            my str $val = gtk4::editable_get_text($ent);
-            gtk4::window_destroy($dlg);
+            my str $val = StradaGUI::GTK4::editable_get_text($ent);
+            StradaGUI::GTK4::window_destroy($dlg);
             if (defined($cb)) { $cb->($val); }
         }
     });
-    gtk4::window_present($dlg);
+    StradaGUI::GTK4::window_present($dlg);
 }
 
 __C__ {
@@ -3733,9 +3737,9 @@ func treeview_on_selected(int $tv, scalar $cb) void {
         if (st && st->listbox) lb = strada_new_int((int64_t)(intptr_t)st->listbox);
     }
     if ($lb != 0 && defined($cb)) {
-        gtk4::list_box_on_row_selected($lb, func (int $b, int $row) void {
+        StradaGUI::GTK4::list_box_on_row_selected($lb, func (int $b, int $row) void {
             if ($row != 0) {
-                $cb->($tv, gtk4::treeview_selected_id($tv), gtk4::treeview_selected_index($tv));
+                $cb->($tv, StradaGUI::GTK4::treeview_selected_id($tv), StradaGUI::GTK4::treeview_selected_index($tv));
             }
         });
     }
@@ -3910,7 +3914,7 @@ func reveal_in_file_manager(str $path) int {
 }
 
 func open_folder_dialog(int $parent, str $title, scalar $cb) void {
-    gtk4::file_dialog_select_folder($parent, $title, $cb);
+    StradaGUI::GTK4::file_dialog_select_folder($parent, $title, $cb);
 }
 
 func open_file_filtered(int $parent, str $title, str $filters, int $allow_multiple, scalar $cb) void {
@@ -3971,7 +3975,7 @@ func open_file_filtered(int $parent, str $title, str $filters, int $allow_multip
 }
 
 func save_file_filtered(int $parent, str $title, str $default_name, str $filters, scalar $cb) void {
-    gtk4::file_dialog_save($parent, $title, $default_name, $cb);
+    StradaGUI::GTK4::file_dialog_save($parent, $title, $default_name, $cb);
 }
 
 # Portable tray stubs on GTK4 (GTK4 removed GtkStatusIcon; macOS/Linux apps use WebView/libui tray)
@@ -4088,7 +4092,7 @@ func rgba_image_update(int $img, str $rgba_bytes, int $width, int $height) int {
     __C__ {
         if (rgba_bytes && !STRADA_IS_TAGGED_INT(rgba_bytes) && rgba_bytes->value.pv) {
             StradaValue *sv_p = strada_new_int((int64_t)(intptr_t)rgba_bytes->value.pv);
-            ok = gtk4_rgba_image_update_ptr(img, sv_p, width, height);
+            ok = StradaGUI_GTK4_rgba_image_update_ptr(img, sv_p, width, height);
             strada_decref(sv_p);
         }
     }
@@ -4096,14 +4100,14 @@ func rgba_image_update(int $img, str $rgba_bytes, int $width, int $height) int {
 }
 
 func window_new_child(int $parent, str $title, int $width, int $height, int $modal) int {
-    my int $win = gtk4::window_new();
-    gtk4::window_set_title($win, $title);
-    gtk4::window_set_default_size($win, $width, $height);
+    my int $win = StradaGUI::GTK4::window_new();
+    StradaGUI::GTK4::window_set_title($win, $title);
+    StradaGUI::GTK4::window_set_default_size($win, $width, $height);
     if ($parent != 0) {
-        gtk4::window_set_transient_for($win, $parent);
+        StradaGUI::GTK4::window_set_transient_for($win, $parent);
     }
     if ($modal) {
-        gtk4::window_set_modal($win, 1);
+        StradaGUI::GTK4::window_set_modal($win, 1);
     }
     return $win;
 }
