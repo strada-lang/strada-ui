@@ -66,3 +66,7 @@ make -C mobile test ios-sim-bundle
 
 **mobile (iOS & Android):**
 - `mobile/strada/app.strada` — Shared mobile Notes app cross-compiled to `StradaApp.xcframework` / `StradaMobileApp.app` (iOS Simulator) and `libstrada_app.so` (Android)
+
+## License
+
+GNU General Public License, version 2. See [LICENSE](LICENSE).
