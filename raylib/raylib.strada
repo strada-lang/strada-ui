@@ -34,6 +34,11 @@ __C__ {
 
 #define SRL_MAX_TEXTURES 512
 #define SRL_MAX_SOUNDS   256
+#define SRL_MAX_MUSIC    64
+#define SRL_MAX_MODELS   128
+#define SRL_MAX_SHADERS  64
+#define SRL_MAX_RTEX     64
+#define SRL_MAX_FONTS    64
 
 typedef struct {
     int used;
@@ -45,8 +50,38 @@ typedef struct {
     Sound snd;
 } StradaRaySndSlot;
 
+typedef struct {
+    int used;
+    Music mus;
+} StradaRayMusicSlot;
+
+typedef struct {
+    int used;
+    Model mdl;
+} StradaRayModelSlot;
+
+typedef struct {
+    int used;
+    Shader shd;
+} StradaRayShaderSlot;
+
+typedef struct {
+    int used;
+    RenderTexture2D rt;
+} StradaRayRTexSlot;
+
+typedef struct {
+    int used;
+    Font fnt;
+} StradaRayFontSlot;
+
 static StradaRayTexSlot srl_textures[SRL_MAX_TEXTURES];
 static StradaRaySndSlot srl_sounds[SRL_MAX_SOUNDS];
+static StradaRayMusicSlot srl_music[SRL_MAX_MUSIC];
+static StradaRayModelSlot srl_models[SRL_MAX_MODELS];
+static StradaRayShaderSlot srl_shaders[SRL_MAX_SHADERS];
+static StradaRayRTexSlot srl_rtex[SRL_MAX_RTEX];
+static StradaRayFontSlot srl_fonts[SRL_MAX_FONTS];
 
 static int srl_alloc_tex(Texture2D t) {
     if (t.id == 0) return 0;
@@ -98,6 +133,87 @@ static void srl_free_all_sounds(void) {
             srl_sounds[i].used = 0;
         }
     }
+    for (int i = 1; i < SRL_MAX_MUSIC; i++) {
+        if (srl_music[i].used) {
+            UnloadMusicStream(srl_music[i].mus);
+            srl_music[i].used = 0;
+        }
+    }
+}
+
+static int srl_alloc_music(Music m) {
+    if (m.stream.buffer == NULL && m.frameCount == 0) return 0;
+    for (int i = 1; i < SRL_MAX_MUSIC; i++) {
+        if (!srl_music[i].used) { srl_music[i].used = 1; srl_music[i].mus = m; return i; }
+    }
+    return 0;
+}
+static Music *srl_get_music(int h) {
+    if (h <= 0 || h >= SRL_MAX_MUSIC || !srl_music[h].used) return NULL;
+    return &srl_music[h].mus;
+}
+
+static int srl_alloc_model(Model m) {
+    if (m.meshCount <= 0) return 0;
+    for (int i = 1; i < SRL_MAX_MODELS; i++) {
+        if (!srl_models[i].used) { srl_models[i].used = 1; srl_models[i].mdl = m; return i; }
+    }
+    return 0;
+}
+static Model *srl_get_model(int h) {
+    if (h <= 0 || h >= SRL_MAX_MODELS || !srl_models[h].used) return NULL;
+    return &srl_models[h].mdl;
+}
+
+static int srl_alloc_shader(Shader s) {
+    if (s.id == 0) return 0;
+    for (int i = 1; i < SRL_MAX_SHADERS; i++) {
+        if (!srl_shaders[i].used) { srl_shaders[i].used = 1; srl_shaders[i].shd = s; return i; }
+    }
+    return 0;
+}
+static Shader *srl_get_shader(int h) {
+    if (h <= 0 || h >= SRL_MAX_SHADERS || !srl_shaders[h].used) return NULL;
+    return &srl_shaders[h].shd;
+}
+
+static int srl_alloc_rtex(RenderTexture2D rt) {
+    if (rt.id == 0) return 0;
+    for (int i = 1; i < SRL_MAX_RTEX; i++) {
+        if (!srl_rtex[i].used) { srl_rtex[i].used = 1; srl_rtex[i].rt = rt; return i; }
+    }
+    return 0;
+}
+static RenderTexture2D *srl_get_rtex(int h) {
+    if (h <= 0 || h >= SRL_MAX_RTEX || !srl_rtex[h].used) return NULL;
+    return &srl_rtex[h].rt;
+}
+
+static int srl_alloc_font(Font f) {
+    if (f.texture.id == 0) return 0;
+    for (int i = 1; i < SRL_MAX_FONTS; i++) {
+        if (!srl_fonts[i].used) { srl_fonts[i].used = 1; srl_fonts[i].fnt = f; return i; }
+    }
+    return 0;
+}
+static Font *srl_get_font(int h) {
+    if (h <= 0 || h >= SRL_MAX_FONTS || !srl_fonts[h].used) return NULL;
+    return &srl_fonts[h].fnt;
+}
+
+static void srl_free_all_gfx_extra(void) {
+    for (int i = 1; i < SRL_MAX_MODELS; i++) {
+        if (srl_models[i].used) { UnloadModel(srl_models[i].mdl); srl_models[i].used = 0; }
+    }
+    for (int i = 1; i < SRL_MAX_SHADERS; i++) {
+        if (srl_shaders[i].used) { UnloadShader(srl_shaders[i].shd); srl_shaders[i].used = 0; }
+    }
+    for (int i = 1; i < SRL_MAX_RTEX; i++) {
+        if (srl_rtex[i].used) { UnloadRenderTexture(srl_rtex[i].rt); srl_rtex[i].used = 0; }
+    }
+    for (int i = 1; i < SRL_MAX_FONTS; i++) {
+        if (srl_fonts[i].used) { UnloadFont(srl_fonts[i].fnt); srl_fonts[i].used = 0; }
+    }
 }
 
 static unsigned char srl_clamp_u8(int v) {
@@ -117,32 +233,93 @@ static Color srl_col(StradaValue *r, StradaValue *g, StradaValue *b, StradaValue
 }
 
 # Constants: Keys, Mouse Buttons, Window Flags & Log Levels
-func KEY_SPACE() int  { return 32; }
-func KEY_APOSTROPHE() int { return 39; }
-func KEY_COMMA() int  { return 44; }
-func KEY_MINUS() int  { return 45; }
-func KEY_PERIOD() int { return 46; }
+func KEY_SPACE() int         { return 32; }
+func KEY_APOSTROPHE() int    { return 39; }
+func KEY_COMMA() int         { return 44; }
+func KEY_MINUS() int         { return 45; }
+func KEY_PERIOD() int        { return 46; }
+func KEY_SLASH() int         { return 47; }
 func KEY_0() int { return 48; }
 func KEY_1() int { return 49; }
 func KEY_2() int { return 50; }
 func KEY_3() int { return 51; }
+func KEY_4() int { return 52; }
+func KEY_5() int { return 53; }
+func KEY_6() int { return 54; }
+func KEY_7() int { return 55; }
+func KEY_8() int { return 56; }
+func KEY_9() int { return 57; }
+func KEY_SEMICOLON() int     { return 59; }
+func KEY_EQUAL() int         { return 61; }
 func KEY_A() int { return 65; }
+func KEY_B() int { return 66; }
+func KEY_C() int { return 67; }
 func KEY_D() int { return 68; }
+func KEY_E() int { return 69; }
 func KEY_F() int { return 70; }
+func KEY_G() int { return 71; }
+func KEY_H() int { return 72; }
+func KEY_I() int { return 73; }
+func KEY_J() int { return 74; }
+func KEY_K() int { return 75; }
+func KEY_L() int { return 76; }
 func KEY_M() int { return 77; }
+func KEY_N() int { return 78; }
+func KEY_O() int { return 79; }
 func KEY_P() int { return 80; }
 func KEY_Q() int { return 81; }
 func KEY_R() int { return 82; }
 func KEY_S() int { return 83; }
+func KEY_T() int { return 84; }
+func KEY_U() int { return 85; }
+func KEY_V() int { return 86; }
 func KEY_W() int { return 87; }
-func KEY_ESCAPE() int { return 256; }
-func KEY_ENTER() int  { return 257; }
-func KEY_TAB() int    { return 258; }
-func KEY_RIGHT() int  { return 262; }
-func KEY_LEFT() int   { return 263; }
-func KEY_DOWN() int   { return 264; }
-func KEY_UP() int     { return 265; }
-func KEY_F11() int    { return 300; }
+func KEY_X() int { return 88; }
+func KEY_Y() int { return 89; }
+func KEY_Z() int { return 90; }
+func KEY_LEFT_BRACKET() int  { return 91; }
+func KEY_BACKSLASH() int     { return 92; }
+func KEY_RIGHT_BRACKET() int { return 93; }
+func KEY_GRAVE() int         { return 96; }
+func KEY_ESCAPE() int        { return 256; }
+func KEY_ENTER() int         { return 257; }
+func KEY_TAB() int           { return 258; }
+func KEY_BACKSPACE() int     { return 259; }
+func KEY_INSERT() int        { return 260; }
+func KEY_DELETE() int        { return 261; }
+func KEY_RIGHT() int         { return 262; }
+func KEY_LEFT() int          { return 263; }
+func KEY_DOWN() int          { return 264; }
+func KEY_UP() int            { return 265; }
+func KEY_PAGE_UP() int       { return 266; }
+func KEY_PAGE_DOWN() int     { return 267; }
+func KEY_HOME() int          { return 268; }
+func KEY_END() int           { return 269; }
+func KEY_CAPS_LOCK() int     { return 280; }
+func KEY_SCROLL_LOCK() int   { return 281; }
+func KEY_NUM_LOCK() int      { return 282; }
+func KEY_PRINT_SCREEN() int  { return 283; }
+func KEY_PAUSE() int         { return 284; }
+func KEY_F1() int  { return 290; }
+func KEY_F2() int  { return 291; }
+func KEY_F3() int  { return 292; }
+func KEY_F4() int  { return 293; }
+func KEY_F5() int  { return 294; }
+func KEY_F6() int  { return 295; }
+func KEY_F7() int  { return 296; }
+func KEY_F8() int  { return 297; }
+func KEY_F9() int  { return 298; }
+func KEY_F10() int { return 299; }
+func KEY_F11() int { return 300; }
+func KEY_F12() int { return 301; }
+func KEY_LEFT_SHIFT() int    { return 340; }
+func KEY_LEFT_CONTROL() int  { return 341; }
+func KEY_LEFT_ALT() int      { return 342; }
+func KEY_LEFT_SUPER() int    { return 343; }
+func KEY_RIGHT_SHIFT() int   { return 344; }
+func KEY_RIGHT_CONTROL() int { return 345; }
+func KEY_RIGHT_ALT() int     { return 346; }
+func KEY_RIGHT_SUPER() int   { return 347; }
 
 func MOUSE_LEFT() int   { return 0; }
 func MOUSE_RIGHT() int  { return 1; }
@@ -176,6 +353,7 @@ func init_window(int $width, int $height, str $title) void {
 
 func close_window() void {
     __C__ {
+        srl_free_all_gfx_extra();
         srl_free_all_textures();
         CloseWindow();
     }
@@ -696,4 +874,351 @@ func check_collision_circle_rec(num $cx, num $cy, num $cr, num $rx, num $ry, num
         ret = strada_new_int(CheckCollisionCircleRec(c, (float)strada_to_num(cr), r) ? 1 : 0);
     }
     return $ret;
+}
+
+# ============================================================================
+# RGBA Memory Texture API
+# ============================================================================
+
+func load_texture_from_rgba(int $width, int $height, int $rgba_ptr) int {
+    my int $ret = 0;
+    __C__ {
+        int ww = (int)strada_to_int(width);
+        int hh = (int)strada_to_int(height);
+        const void *px = (const void *)(intptr_t)strada_to_int(rgba_ptr);
+        if (ww > 0 && hh > 0) {
+            size_t sz = (size_t)ww * (size_t)hh * 4;
+            void *copy = malloc(sz);
+            if (copy) {
+                if (px) memcpy(copy, px, sz);
+                else memset(copy, 0, sz);
+                Image img;
+                img.data = copy;
+                img.width = ww;
+                img.height = hh;
+                img.mipmaps = 1;
+                img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+                Texture2D tex = LoadTextureFromImage(img);
+                UnloadImage(img);
+                ret = strada_new_int(srl_alloc_tex(tex));
+            }
+        }
+    }
+    return $ret;
+}
+
+func update_texture_rgba_ptr(int $h, int $rgba_ptr) void {
+    __C__ {
+        Texture2D *t = srl_get_tex((int)strada_to_int(h));
+        const void *px = (const void *)(intptr_t)strada_to_int(rgba_ptr);
+        if (t && px) UpdateTexture(*t, px);
+    }
+}
+
+func update_texture_rgba(int $h, str $rgba_bytes) void {
+    __C__ {
+        Texture2D *t = srl_get_tex((int)strada_to_int(h));
+        if (t && rgba_bytes && !STRADA_IS_TAGGED_INT(rgba_bytes) && rgba_bytes->value.pv) {
+            UpdateTexture(*t, rgba_bytes->value.pv);
+        }
+    }
+}
+
+# ============================================================================
+# Music Streaming API
+# ============================================================================
+
+func load_music_stream(str $path) int {
+    my int $ret = 0;
+    __C__ {
+        char *p = strada_to_str(path);
+        Music m = LoadMusicStream(p ? p : "");
+        free(p);
+        ret = strada_new_int(srl_alloc_music(m));
+    }
+    return $ret;
+}
+
+func unload_music_stream(int $h) void {
+    __C__ {
+        int id = (int)strada_to_int(h);
+        Music *m = srl_get_music(id);
+        if (m) { UnloadMusicStream(*m); srl_music[id].used = 0; }
+    }
+}
+
+func play_music_stream(int $h) void {
+    __C__ { Music *m = srl_get_music((int)strada_to_int(h)); if (m) PlayMusicStream(*m); }
+}
+
+func stop_music_stream(int $h) void {
+    __C__ { Music *m = srl_get_music((int)strada_to_int(h)); if (m) StopMusicStream(*m); }
+}
+
+func pause_music_stream(int $h) void {
+    __C__ { Music *m = srl_get_music((int)strada_to_int(h)); if (m) PauseMusicStream(*m); }
+}
+
+func resume_music_stream(int $h) void {
+    __C__ { Music *m = srl_get_music((int)strada_to_int(h)); if (m) ResumeMusicStream(*m); }
+}
+
+func update_music_stream(int $h) void {
+    __C__ { Music *m = srl_get_music((int)strada_to_int(h)); if (m) UpdateMusicStream(*m); }
+}
+
+func set_music_volume(int $h, num $vol) void {
+    __C__ { Music *m = srl_get_music((int)strada_to_int(h)); if (m) SetMusicVolume(*m, (float)strada_to_num(vol)); }
+}
+
+func get_music_time_length(int $h) num {
+    my num $ret = 0.0;
+    __C__ { Music *m = srl_get_music((int)strada_to_int(h)); if (m) ret = strada_new_num((double)GetMusicTimeLength(*m)); }
+    return $ret;
+}
+
+func get_music_time_played(int $h) num {
+    my num $ret = 0.0;
+    __C__ { Music *m = srl_get_music((int)strada_to_int(h)); if (m) ret = strada_new_num((double)GetMusicTimePlayed(*m)); }
+    return $ret;
+}
+
+# ============================================================================
+# 3D Model API
+# ============================================================================
+
+func load_model(str $path) int {
+    my int $ret = 0;
+    __C__ {
+        char *p = strada_to_str(path);
+        Model m = LoadModel(p ? p : "");
+        free(p);
+        ret = strada_new_int(srl_alloc_model(m));
+    }
+    return $ret;
+}
+
+func unload_model(int $h) void {
+    __C__ {
+        int id = (int)strada_to_int(h);
+        Model *m = srl_get_model(id);
+        if (m) { UnloadModel(*m); srl_models[id].used = 0; }
+    }
+}
+
+func draw_model(int $h, num $x, num $y, num $z, num $scale, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Model *m = srl_get_model((int)strada_to_int(h));
+        if (m) {
+            Vector3 pos = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(z) };
+            DrawModel(*m, pos, (float)strada_to_num(scale), srl_col(r, g, b, a));
+        }
+    }
+}
+
+func draw_model_ex(int $h, num $x, num $y, num $z, num $ax, num $ay, num $az, num $angle, num $sx, num $sy, num $sz, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Model *m = srl_get_model((int)strada_to_int(h));
+        if (m) {
+            Vector3 pos = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(z) };
+            Vector3 axis = { (float)strada_to_num(ax), (float)strada_to_num(ay), (float)strada_to_num(az) };
+            Vector3 sc = { (float)strada_to_num(sx), (float)strada_to_num(sy), (float)strada_to_num(sz) };
+            DrawModelEx(*m, pos, axis, (float)strada_to_num(angle), sc, srl_col(r, g, b, a));
+        }
+    }
+}
+
+func draw_model_wires(int $h, num $x, num $y, num $z, num $scale, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Model *m = srl_get_model((int)strada_to_int(h));
+        if (m) {
+            Vector3 pos = { (float)strada_to_num(x), (float)strada_to_num(y), (float)strada_to_num(z) };
+            DrawModelWires(*m, pos, (float)strada_to_num(scale), srl_col(r, g, b, a));
+        }
+    }
+}
+
+# ============================================================================
+# Shader API
+# ============================================================================
+
+func load_shader(str $vs_path, str $fs_path) int {
+    my int $ret = 0;
+    __C__ {
+        char *vs = strada_to_str(vs_path);
+        char *fs = strada_to_str(fs_path);
+        Shader s = LoadShader((vs && vs[0]) ? vs : NULL, (fs && fs[0]) ? fs : NULL);
+        free(vs); free(fs);
+        ret = strada_new_int(srl_alloc_shader(s));
+    }
+    return $ret;
+}
+
+func load_shader_from_memory(str $vs_code, str $fs_code) int {
+    my int $ret = 0;
+    __C__ {
+        char *vs = strada_to_str(vs_code);
+        char *fs = strada_to_str(fs_code);
+        Shader s = LoadShaderFromMemory((vs && vs[0]) ? vs : NULL, (fs && fs[0]) ? fs : NULL);
+        free(vs); free(fs);
+        ret = strada_new_int(srl_alloc_shader(s));
+    }
+    return $ret;
+}
+
+func unload_shader(int $h) void {
+    __C__ {
+        int id = (int)strada_to_int(h);
+        Shader *s = srl_get_shader(id);
+        if (s) { UnloadShader(*s); srl_shaders[id].used = 0; }
+    }
+}
+
+func begin_shader_mode(int $h) void {
+    __C__ { Shader *s = srl_get_shader((int)strada_to_int(h)); if (s) BeginShaderMode(*s); }
+}
+
+func end_shader_mode() void {
+    __C__ { EndShaderMode(); }
+}
+
+func get_shader_location(int $h, str $uniform_name) int {
+    my int $ret = -1;
+    __C__ {
+        Shader *s = srl_get_shader((int)strada_to_int(h));
+        if (s) {
+            char *nm = strada_to_str(uniform_name);
+            ret = strada_new_int(GetShaderLocation(*s, nm ? nm : ""));
+            free(nm);
+        }
+    }
+    return $ret;
+}
+
+func set_shader_float(int $h, int $loc, num $val) void {
+    __C__ {
+        Shader *s = srl_get_shader((int)strada_to_int(h));
+        if (s) {
+            float f = (float)strada_to_num(val);
+            SetShaderValue(*s, (int)strada_to_int(loc), &f, SHADER_UNIFORM_FLOAT);
+        }
+    }
+}
+
+func set_shader_vec2(int $h, int $loc, num $x, num $y) void {
+    __C__ {
+        Shader *s = srl_get_shader((int)strada_to_int(h));
+        if (s) {
+            float v[2] = { (float)strada_to_num(x), (float)strada_to_num(y) };
+            SetShaderValue(*s, (int)strada_to_int(loc), v, SHADER_UNIFORM_VEC2);
+        }
+    }
+}
+
+# ============================================================================
+# RenderTexture2D (Off-Screen Render Target) API
+# ============================================================================
+
+func load_render_texture(int $width, int $height) int {
+    my int $ret = 0;
+    __C__ {
+        int ww = (int)strada_to_int(width);
+        int hh = (int)strada_to_int(height);
+        if (ww > 0 && hh > 0) {
+            RenderTexture2D rt = LoadRenderTexture(ww, hh);
+            ret = strada_new_int(srl_alloc_rtex(rt));
+        }
+    }
+    return $ret;
+}
+
+func unload_render_texture(int $h) void {
+    __C__ {
+        int id = (int)strada_to_int(h);
+        RenderTexture2D *rt = srl_get_rtex(id);
+        if (rt) { UnloadRenderTexture(*rt); srl_rtex[id].used = 0; }
+    }
+}
+
+func begin_texture_mode(int $h) void {
+    __C__ { RenderTexture2D *rt = srl_get_rtex((int)strada_to_int(h)); if (rt) BeginTextureMode(*rt); }
+}
+
+func end_texture_mode() void {
+    __C__ { EndTextureMode(); }
+}
+
+func draw_render_texture(int $h, int $x, int $y, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        RenderTexture2D *rt = srl_get_rtex((int)strada_to_int(h));
+        if (rt) {
+            Rectangle src = { 0.0f, 0.0f, (float)rt->texture.width, (float)(-rt->texture.height) };
+            Vector2 pos = { (float)strada_to_int(x), (float)strada_to_int(y) };
+            DrawTextureRec(rt->texture, src, pos, srl_col(r, g, b, a));
+        }
+    }
+}
+
+# ============================================================================
+# Custom Font API
+# ============================================================================
+
+func load_font(str $path) int {
+    my int $ret = 0;
+    __C__ {
+        char *p = strada_to_str(path);
+        Font f = LoadFont(p ? p : "");
+        free(p);
+        ret = strada_new_int(srl_alloc_font(f));
+    }
+    return $ret;
+}
+
+func load_font_ex(str $path, int $font_size) int {
+    my int $ret = 0;
+    __C__ {
+        char *p = strada_to_str(path);
+        Font f = LoadFontEx(p ? p : "", (int)strada_to_int(font_size), NULL, 0);
+        free(p);
+        ret = strada_new_int(srl_alloc_font(f));
+    }
+    return $ret;
+}
+
+func unload_font(int $h) void {
+    __C__ {
+        int id = (int)strada_to_int(h);
+        Font *f = srl_get_font(id);
+        if (f) { UnloadFont(*f); srl_fonts[id].used = 0; }
+    }
+}
+
+func draw_text_ex(int $font_h, str $text, num $x, num $y, num $size, num $spacing, int $r, int $g, int $b, int $a) void {
+    __C__ {
+        Font *f = srl_get_font((int)strada_to_int(font_h));
+        if (f) {
+            char *t = strada_to_str(text);
+            Vector2 pos = { (float)strada_to_num(x), (float)strada_to_num(y) };
+            DrawTextEx(*f, t ? t : "", pos, (float)strada_to_num(size), (float)strada_to_num(spacing), srl_col(r, g, b, a));
+            free(t);
+        }
+    }
+}
+
+func measure_text_ex(int $font_h, str $text, num $size, num $spacing) scalar {
+    my scalar $res = undef;
+    __C__ {
+        Font *f = srl_get_font((int)strada_to_int(font_h));
+        Vector2 sz = { 0.0f, 0.0f };
+        if (f) {
+            char *t = strada_to_str(text);
+            sz = MeasureTextEx(*f, t ? t : "", (float)strada_to_num(size), (float)strada_to_num(spacing));
+            free(t);
+        }
+        StradaValue *hv = strada_new_hash();
+        strada_hash_set_take(hv->value.hv, "width", strada_new_num((double)sz.x));
+        strada_hash_set_take(hv->value.hv, "height", strada_new_num((double)sz.y));
+        res = strada_ref_create_take(hv);
+    }
+    return $res;
 }

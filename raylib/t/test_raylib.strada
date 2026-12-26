@@ -16,6 +16,9 @@ func main() int {
     };
 
     $ok->(raylib::KEY_SPACE() == 32 && raylib::KEY_ESCAPE() == 256, "raylib key constants match");
+    $ok->(raylib::KEY_0() == 48 && raylib::KEY_9() == 57 && raylib::KEY_A() == 65 && raylib::KEY_Z() == 90, "full alphanumeric key constants match");
+    $ok->(raylib::KEY_F1() == 290 && raylib::KEY_F12() == 301 && raylib::KEY_LEFT_SHIFT() == 340 && raylib::KEY_RIGHT_SUPER() == 347, "function and modifier key constants match");
+    $ok->(raylib::KEY_BACKSPACE() == 259 && raylib::KEY_DELETE() == 261 && raylib::KEY_HOME() == 268 && raylib::KEY_END() == 269, "navigation key constants match");
     $ok->(raylib::check_collision_recs(0.0, 0.0, 20.0, 20.0, 10.0, 10.0, 20.0, 20.0) == 1 &&
           raylib::check_collision_recs(0.0, 0.0, 10.0, 10.0, 50.0, 50.0, 10.0, 10.0) == 0,
           "check_collision_recs detects overlap and separation");
@@ -40,6 +43,20 @@ func main() int {
     raylib::end_mode_3d();
     raylib::end_drawing();
     $ok->($tw > 0 && raylib::is_window_fullscreen() == 0, "2D + 3D frame draw and measure_text succeeded");
+
+    my int $rtex = raylib::load_render_texture(64, 64);
+    $ok->($rtex > 0, "load_render_texture created off-screen target");
+    raylib::begin_texture_mode($rtex);
+    raylib::clear_background(20, 40, 80, 255);
+    raylib::draw_circle(32, 32, 16.0, 255, 200, 50, 255);
+    raylib::end_texture_mode();
+    raylib::unload_render_texture($rtex);
+
+    my int $ltex = raylib::load_texture_from_rgba(16, 16, 0);
+    $ok->($ltex > 0 && raylib::texture_width($ltex) == 16 && raylib::texture_height($ltex) == 16, "load_texture_from_rgba created 16x16 texture");
+    raylib::unload_texture($ltex);
+
+    $ok->(raylib::get_shader_location(0, "u_time") == -1 && raylib::get_music_time_length(0) == 0.0, "shader/music invalid handle guards work");
 
     raylib::close_window();
     $ok->(1, "close_window exited cleanly");

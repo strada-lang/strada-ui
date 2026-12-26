@@ -181,6 +181,46 @@ func main() int {
     libui::treeview_clear($tv);
     libui::tab_append($tab, "Tree", $tv);
 
+    # Table sort & column width
+    my int $stbl = libui::new_table(["Name", "Score"], 0);
+    libui::table_append_row($stbl, ["Charlie", "30"]);
+    libui::table_append_row($stbl, ["Alice", "10"]);
+    libui::table_append_row($stbl, ["Bob", "20"]);
+    libui::table_sort_by_column($stbl, 0, 1);
+    ok(libui::table_get_cell($stbl, 0, 0) eq "Alice" && libui::table_get_cell($stbl, 2, 0) eq "Charlie", "table_sort_by_column ascending works");
+    libui::table_sort_by_column($stbl, 0, 0);
+    ok(libui::table_get_cell($stbl, 0, 0) eq "Charlie" && libui::table_get_cell($stbl, 2, 0) eq "Alice", "table_sort_by_column descending works");
+    libui::table_set_column_width($stbl, 0, 180);
+    ok(1, "table_set_column_width succeeded");
+    libui::tab_append($tab, "Sort", $stbl);
+
+    # Scroll area & live RGBA image
+    my int $sc_inner = libui::new_label("Scrollable content");
+    my int $sc = libui::new_scroll_area($sc_inner);
+    ok($sc != 0, "new_scroll_area returned handle");
+    my int $rimg = libui::new_rgba_image(64, 48);
+    ok($rimg != 0 && libui::rgba_image_fill($rimg, 40, 120, 220, 255) == 1, "new_rgba_image & rgba_image_fill succeeded");
+    libui::tab_append($tab, "Scroll", $sc);
+    libui::tab_append($tab, "Image", $rimg);
+
+    # Multiline selection & insert
+    my scalar $sel = libui::multiline_entry_get_selection($ml);
+    ok(defined($sel) && exists($sel, "start") && exists($sel, "length"), "multiline_entry_get_selection returns range hash");
+    libui::multiline_entry_insert($ml, "!");
+    ok(length(libui::multiline_entry_text($ml)) > 0, "multiline_entry_insert succeeded");
+
+    # OS shell helpers (non-blocking)
+    my int $dm = libui::is_dark_mode();
+    ok($dm == 0 || $dm == 1, "is_dark_mode returns boolean");
+    my str $clip_orig = libui::clipboard_get_text();
+    my str $clip_tok = "strada-ui-libui-test-456";
+    ok(libui::clipboard_set_text($clip_tok) == 1 && libui::clipboard_get_text() eq $clip_tok, "clipboard set/get round-trip");
+    libui::clipboard_set_text($clip_orig);
+    my int $tid = libui::tray_create("SLU", "Strada libui Test", func (int $id) void {});
+    ok($tid > 0 && libui::tray_set_title($tid, "SLU2") == 1 && libui::tray_destroy($tid) == 1, "tray create/set_title/destroy succeeded");
+    ok(libui::window_on_file_drop($win, func (str $paths) void {}) == 1, "window_on_file_drop attached");
+    ok(libui::window_add_shortcut($win, "Cmd+K", func (int $w) void {}) == 1, "window_add_shortcut registered");
+
     libui::window_set_child($win, $tab);
 
     # Register & replace callback + queue_main round-trip

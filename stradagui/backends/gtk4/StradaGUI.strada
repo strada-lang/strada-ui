@@ -768,3 +768,169 @@ func treeview_selected_index(int $tv) int {
 func treeview_on_selected(int $tv, scalar $cb) void {
     gtk4::treeview_on_selected($tv, $cb);
 }
+
+# ============================================================================
+# OS Shell Helpers (Portable API)
+# ============================================================================
+
+func clipboard_get_text() str {
+    return gtk4::clipboard_get_text();
+}
+
+func clipboard_set_text(str $text) int {
+    return gtk4::clipboard_set_text($text);
+}
+
+func is_dark_mode() int {
+    return gtk4::is_dark_mode();
+}
+
+func notify(str $title, str $body) int {
+    return gtk4::notify($title, $body);
+}
+
+func open_url(str $url) int {
+    return gtk4::open_url($url);
+}
+
+func reveal_in_file_manager(str $path) int {
+    return gtk4::reveal_in_file_manager($path);
+}
+
+func open_folder_dialog(int $parent, str $title, scalar $cb) void {
+    gtk4::open_folder_dialog($parent, $title, $cb);
+}
+
+func open_file_dialog_filtered(int $parent, str $title, str $filters, int $allow_multiple, scalar $cb) void {
+    gtk4::open_file_filtered($parent, $title, $filters, $allow_multiple, $cb);
+}
+
+func save_file_dialog_filtered(int $parent, str $title, str $default_name, str $filters, scalar $cb) void {
+    gtk4::save_file_filtered($parent, $title, $default_name, $filters, $cb);
+}
+
+func tray_create(str $title, str $tooltip, scalar $cb) int {
+    return gtk4::tray_create($title, $tooltip, $cb);
+}
+
+func tray_set_title(int $tray_id, str $title) int {
+    return gtk4::tray_set_title($tray_id, $title);
+}
+
+func tray_destroy(int $tray_id) int {
+    return gtk4::tray_destroy($tray_id);
+}
+
+func window_on_file_drop(int $w, scalar $cb) int {
+    return gtk4::widget_on_file_drop($w, $cb);
+}
+
+# ============================================================================
+# Scroll, Child Window, Unified 2D Canvas, RGBA Image, Table/Text/Shortcuts
+# ============================================================================
+
+func new_scroll(int $child) int {
+    my int $sw = gtk4::scrolled_window_new();
+    gtk4::widget_set_hexpand($sw, 1);
+    gtk4::widget_set_vexpand($sw, 1);
+    if ($child != 0) {
+        gtk4::scrolled_window_set_child($sw, $child);
+    }
+    return $sw;
+}
+
+func new_child_window(int $parent, str $title, int $width, int $height, int $modal) int {
+    return gtk4::window_new_child($parent, $title, $width, $height, $modal);
+}
+
+func new_canvas(int $width, int $height, scalar $draw_cb) int {
+    my int $da = gtk4::drawing_area_new();
+    gtk4::drawing_area_set_content_size($da, $width, $height);
+    gtk4::drawing_area_set_draw_func($da, func (int $area, int $cr, int $w, int $h) void {
+        if (defined($draw_cb)) {
+            $draw_cb->($cr, $w + 0.0, $h + 0.0);
+        }
+    });
+    return $da;
+}
+
+func canvas_redraw(int $canvas) void {
+    gtk4::widget_queue_draw($canvas);
+}
+
+func canvas_clear(int $ctx, num $w, num $h, num $r, num $g, num $b, num $a) void {
+    gtk4::cairo_set_source_rgba($ctx, $r, $g, $b, $a);
+    gtk4::cairo_rectangle($ctx, 0.0, 0.0, $w, $h);
+    gtk4::cairo_fill($ctx);
+}
+
+func canvas_fill_rect(int $ctx, num $x, num $y, num $w, num $h, num $r, num $g, num $b, num $a) void {
+    gtk4::cairo_set_source_rgba($ctx, $r, $g, $b, $a);
+    gtk4::cairo_rectangle($ctx, $x, $y, $w, $h);
+    gtk4::cairo_fill($ctx);
+}
+
+func canvas_stroke_rect(int $ctx, num $x, num $y, num $w, num $h, num $line_w, num $r, num $g, num $b, num $a) void {
+    gtk4::cairo_set_source_rgba($ctx, $r, $g, $b, $a);
+    gtk4::cairo_set_line_width($ctx, $line_w);
+    gtk4::cairo_rectangle($ctx, $x, $y, $w, $h);
+    gtk4::cairo_stroke($ctx);
+}
+
+func canvas_fill_circle(int $ctx, num $cx, num $cy, num $radius, num $r, num $g, num $b, num $a) void {
+    gtk4::cairo_set_source_rgba($ctx, $r, $g, $b, $a);
+    gtk4::cairo_arc($ctx, $cx, $cy, $radius, 0.0, 6.283185307179586);
+    gtk4::cairo_fill($ctx);
+}
+
+func canvas_draw_line(int $ctx, num $x1, num $y1, num $x2, num $y2, num $line_w, num $r, num $g, num $b, num $a) void {
+    gtk4::cairo_set_source_rgba($ctx, $r, $g, $b, $a);
+    gtk4::cairo_set_line_width($ctx, $line_w);
+    gtk4::cairo_move_to($ctx, $x1, $y1);
+    gtk4::cairo_line_to($ctx, $x2, $y2);
+    gtk4::cairo_stroke($ctx);
+}
+
+func canvas_draw_text(int $ctx, str $text, num $x, num $y, num $size, num $r, num $g, num $b, num $a) void {
+    gtk4::cairo_set_source_rgba($ctx, $r, $g, $b, $a);
+    gtk4::cairo_select_font_face($ctx, "sans-serif", 0);
+    gtk4::cairo_set_font_size($ctx, $size);
+    gtk4::cairo_move_to($ctx, $x, $y + $size);
+    gtk4::cairo_show_text($ctx, $text);
+}
+
+func new_rgba_image(int $width, int $height) int {
+    return gtk4::rgba_image_new($width, $height);
+}
+
+func rgba_image_update_ptr(int $img, int $rgba_ptr, int $width, int $height) int {
+    return gtk4::rgba_image_update_ptr($img, $rgba_ptr, $width, $height);
+}
+
+func rgba_image_update(int $img, str $rgba_bytes, int $width, int $height) int {
+    return gtk4::rgba_image_update($img, $rgba_bytes, $width, $height);
+}
+
+func rgba_image_fill(int $img, int $r, int $g, int $b, int $a) int {
+    return gtk4::rgba_image_fill($img, $r, $g, $b, $a);
+}
+
+func table_sort(int $t, int $col, int $ascending) void {
+    gtk4::table_sort_by_column($t, $col, $ascending);
+}
+
+func table_set_column_width(int $t, int $col, int $width) void {
+    gtk4::table_set_column_width($t, $col, $width);
+}
+
+func textarea_get_selection(int $ta) scalar {
+    return gtk4::text_view_get_selection($ta);
+}
+
+func textarea_insert(int $ta, str $text) void {
+    gtk4::text_view_insert_at_cursor($ta, $text);
+}
+
+func window_add_shortcut(int $w, str $shortcut, scalar $cb) int {
+    return gtk4::window_add_shortcut($w, $shortcut, $cb);
+}

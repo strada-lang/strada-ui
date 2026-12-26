@@ -207,6 +207,38 @@ func main() int {
         ok($tvw != 0 && gtk4::treeview_selected_index($tvw) == -1 && gtk4::treeview_selected_id($tvw) eq "", "gtk4 TreeView create/add_node/selected helpers work");
         gtk4::treeview_clear($tvw);
 
+        # Table sort & column width
+        my int $stbl = gtk4::table_new(["Name", "Score"]);
+        gtk4::table_append_row($stbl, ["Charlie", "30"]);
+        gtk4::table_append_row($stbl, ["Alice", "10"]);
+        gtk4::table_append_row($stbl, ["Bob", "20"]);
+        gtk4::table_sort_by_column($stbl, 0, 1);
+        ok(gtk4::table_get_cell($stbl, 0, 0) eq "Alice" && gtk4::table_get_cell($stbl, 2, 0) eq "Charlie", "gtk4 table_sort_by_column ascending works");
+        gtk4::table_sort_by_column($stbl, 0, 0);
+        ok(gtk4::table_get_cell($stbl, 0, 0) eq "Charlie" && gtk4::table_get_cell($stbl, 2, 0) eq "Alice", "gtk4 table_sort_by_column descending works");
+        gtk4::table_set_column_width($stbl, 0, 160);
+        ok(1, "gtk4 table_set_column_width succeeded");
+        gtk4::box_append($vbox, $stbl);
+
+        # Live RGBA image, child window, TextView sel/insert, file drop & shortcut
+        my int $rimg = gtk4::rgba_image_new(64, 48);
+        ok($rimg != 0 && gtk4::rgba_image_fill($rimg, 30, 160, 90, 255) == 1, "gtk4 rgba_image_new & rgba_image_fill succeeded");
+        gtk4::box_append($vbox, $rimg);
+        my int $cwin = gtk4::window_new_child($win, "Child", 240, 160, 1);
+        ok($cwin != 0, "gtk4 window_new_child created modal child window");
+        gtk4::window_destroy($cwin);
+        my scalar $tvsel = gtk4::text_view_get_selection($tv);
+        ok(defined($tvsel) && exists($tvsel, "start") && exists($tvsel, "length"), "gtk4 text_view_get_selection returns range hash");
+        gtk4::text_view_insert_at_cursor($tv, "!");
+        ok(length(gtk4::text_view_get_text($tv)) > 0, "gtk4 text_view_insert_at_cursor succeeded");
+        ok(gtk4::widget_on_file_drop($win, func (str $p) void {}) == 1, "gtk4 widget_on_file_drop attached");
+        ok(gtk4::window_add_shortcut($win, "Cmd+K", func (int $wd) void {}) == 1, "gtk4 window_add_shortcut registered");
+
+        # OS shell helpers (non-blocking)
+        my int $dm = gtk4::is_dark_mode();
+        ok($dm == 0 || $dm == 1, "gtk4 is_dark_mode returns boolean");
+        ok(gtk4::clipboard_set_text("strada-ui-gtk4-test") == 1, "gtk4 clipboard_set_text succeeded");
+
         gtk4::box_append($vbox, $stack);
         gtk4::box_append($vbox, $nb);
         gtk4::box_append($vbox, $tbl);

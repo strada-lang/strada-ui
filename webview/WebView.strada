@@ -176,10 +176,82 @@ extern void swv_menu_add_item(const char *title, const char *action_id,
                               const char *key_equiv, unsigned int mods);
 extern void swv_menu_commit(void);
 extern int swv_app_set_icon(const char *path);
+extern int swv_install_ui_delegate(void *wkwebview_ptr, void *win_ptr);
+extern void swv_uninstall_hooks(void *wkwebview_ptr, void *win_ptr);
+extern int swv_window_set_on_closing(void *win_ptr, int (*cb)(void *), void *arg);
+extern int swv_window_set_file_drop(void *win_ptr, void (*cb)(const char *, void *), void *arg);
+extern char *swv_clipboard_get(void);
+extern int swv_clipboard_set(const char *text);
+extern char *swv_open_file_dialog(void *win_ptr, const char *title, const char *filters,
+                                  int allow_multiple, int select_dirs);
+extern char *swv_save_file_dialog(void *win_ptr, const char *title, const char *default_name,
+                                  const char *filters);
+extern int swv_tray_create(const char *title, const char *tooltip, void (*cb)(int, void *), void *arg);
+extern int swv_tray_set_title(int tray_id, const char *title);
+extern int swv_tray_destroy(int tray_id);
+extern int swv_notify(const char *title, const char *body);
+extern int swv_is_dark_mode(void);
+extern void swv_on_theme_changed(void (*cb)(int, void *), void *arg);
+extern int swv_open_url(const char *url);
+extern int swv_reveal_file(const char *path);
 extern int swv_window_is_fullscreen(void *win_ptr);
 extern void swv_window_set_fullscreen(void *win_ptr, int fs);
+extern void swv_window_set_position(void *win_ptr, int x, int y);
+extern void swv_window_get_position(void *win_ptr, int *x, int *y);
+extern void swv_window_get_size(void *win_ptr, int *w, int *h);
+extern void swv_window_center(void *win_ptr);
+extern void swv_window_minimize(void *win_ptr);
+extern void swv_window_maximize(void *win_ptr);
 
 static StradaValue *swv_menu_cb = NULL;
+static StradaValue *swv_theme_cb = NULL;
+
+typedef struct StradaWVWinCbNode {
+    webview_t w;
+    StradaValue *close_cb;
+    StradaValue *drop_cb;
+    struct StradaWVWinCbNode *next;
+} StradaWVWinCbNode;
+
+static StradaWVWinCbNode *swv_wincb_head = NULL;
+
+static StradaWVWinCbNode *swv_get_wincb(webview_t w, int create_if_missing) {
+    StradaWVWinCbNode *cur = swv_wincb_head;
+    while (cur) {
+        if (cur->w == w) return cur;
+        cur = cur->next;
+    }
+    if (!create_if_missing) return NULL;
+    cur = (StradaWVWinCbNode *)calloc(1, sizeof(StradaWVWinCbNode));
+    if (!cur) return NULL;
+    cur->w = w;
+    cur->next = swv_wincb_head;
+    swv_wincb_head = cur;
+    return cur;
+}
+
+static void swv_remove_wincb(webview_t w) {
+    StradaWVWinCbNode **pp = &swv_wincb_head;
+    while (*pp) {
+        StradaWVWinCbNode *cur = *pp;
+        if (cur->w == w) {
+            *pp = cur->next;
+            if (cur->close_cb) strada_decref(cur->close_cb);
+            if (cur->drop_cb) strada_decref(cur->drop_cb);
+            free(cur);
+            return;
+        }
+        pp = &cur->next;
+    }
+}
+
+typedef struct StradaWVTrayCbNode {
+    int tray_id;
+    StradaValue *cb;
+    struct StradaWVTrayCbNode *next;
+} StradaWVTrayCbNode;
+
+static StradaWVTrayCbNode *swv_traycb_head = NULL;
 
 static void swv_menu_trampoline(const char *action_id, void *arg) {
     (void)arg;
@@ -189,6 +261,262 @@ static void swv_menu_trampoline(const char *action_id, void *arg) {
     strada_decref(a0);
     if (ret) strada_decref(ret);
 }
+
+static int swv_close_trampoline(void *arg) {
+    StradaWVWinCbNode *node = (StradaWVWinCbNode *)arg;
+    if (!node || !node->close_cb) return 1;
+    StradaValue *a0 = strada_new_int((int64_t)(intptr_t)node->w);
+    StradaValue *ret = strada_closure_call1_pin(node->close_cb, a0);
+    strada_decref(a0);
+    int allow = 1;
+    if (ret) {
+        if (!swv_is_undef(ret)) {
+            allow = strada_to_int(ret) ? 1 : 0;
+        }
+        strada_decref(ret);
+    }
+    return allow;
+}
+
+static void swv_drop_trampoline(const char *paths_nl, void *arg) {
+    StradaWVWinCbNode *node = (StradaWVWinCbNode *)arg;
+    if (!node || !node->drop_cb) return;
+    StradaValue *a0 = strada_new_str(paths_nl ? paths_nl : "");
+    StradaValue *ret = strada_closure_call1_pin(node->drop_cb, a0);
+    strada_decref(a0);
+    if (ret) strada_decref(ret);
+}
+
+static void swv_tray_trampoline(int tray_id, void *arg) {
+    (void)arg;
+    StradaWVTrayCbNode *cur = swv_traycb_head;
+    while (cur) {
+        if (cur->tray_id == tray_id && cur->cb) {
+            StradaValue *a0 = strada_new_int((int64_t)tray_id);
+            StradaValue *ret = strada_closure_call1_pin(cur->cb, a0);
+            strada_decref(a0);
+            if (ret) strada_decref(ret);
+            return;
+        }
+        cur = cur->next;
+    }
+}
+
+static void swv_theme_trampoline(int is_dark, void *arg) {
+    (void)arg;
+    if (!swv_theme_cb) return;
+    StradaValue *a0 = strada_new_int(is_dark ? 1 : 0);
+    StradaValue *ret = strada_closure_call1_pin(swv_theme_cb, a0);
+    strada_decref(a0);
+    if (ret) strada_decref(ret);
+}
+
+/* ============================================================================
+ * Built-in In-Memory Loopback Asset Server
+ * ============================================================================ */
+
+#if !defined(_WIN32)
+#include <pthread.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <time.h>
+#include <poll.h>
+
+typedef struct StradaWVAsset {
+    char *path;
+    char *mime;
+    unsigned char *data;
+    size_t len;
+    struct StradaWVAsset *next;
+} StradaWVAsset;
+
+static pthread_mutex_t swv_asset_mu = PTHREAD_MUTEX_INITIALIZER;
+static StradaWVAsset *swv_asset_head = NULL;
+static pthread_t swv_asset_thread;
+static int swv_asset_running = 0;
+static int swv_asset_fd = -1;
+static int swv_asset_port = 0;
+static char swv_asset_token[33] = {0};
+
+static void swv_asset_gen_token(void) {
+    unsigned char rnd[16];
+    int ok = 0;
+    int ufd = open("/dev/urandom", O_RDONLY);
+    if (ufd >= 0) {
+        if (read(ufd, rnd, sizeof(rnd)) == (ssize_t)sizeof(rnd)) ok = 1;
+        close(ufd);
+    }
+    if (!ok) {
+        unsigned int seed = (unsigned int)time(NULL) ^ (unsigned int)getpid();
+        for (int i = 0; i < 16; i++) {
+            seed = seed * 1103515245u + 12345u;
+            rnd[i] = (unsigned char)((seed >> 16) & 0xFF);
+        }
+    }
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 16; i++) {
+        swv_asset_token[i * 2] = hex[(rnd[i] >> 4) & 0xF];
+        swv_asset_token[i * 2 + 1] = hex[rnd[i] & 0xF];
+    }
+    swv_asset_token[32] = '\0';
+}
+
+static void swv_asset_put_bytes(const char *path, const char *mime, const unsigned char *data, size_t len) {
+    if (!path) return;
+    char norm[1024];
+    if (path[0] == '/') {
+        snprintf(norm, sizeof(norm), "%s", path);
+    } else {
+        snprintf(norm, sizeof(norm), "/%s", path);
+    }
+    pthread_mutex_lock(&swv_asset_mu);
+    StradaWVAsset *cur = swv_asset_head;
+    while (cur) {
+        if (strcmp(cur->path, norm) == 0) {
+            unsigned char *nd = (unsigned char *)malloc(len ? len : 1);
+            if (nd) {
+                if (len && data) memcpy(nd, data, len);
+                free(cur->data);
+                cur->data = nd;
+                cur->len = len;
+            }
+            free(cur->mime);
+            cur->mime = strdup(mime && mime[0] ? mime : "application/octet-stream");
+            pthread_mutex_unlock(&swv_asset_mu);
+            return;
+        }
+        cur = cur->next;
+    }
+    StradaWVAsset *node = (StradaWVAsset *)calloc(1, sizeof(StradaWVAsset));
+    if (node) {
+        node->path = strdup(norm);
+        node->mime = strdup(mime && mime[0] ? mime : "application/octet-stream");
+        node->data = (unsigned char *)malloc(len ? len : 1);
+        if (node->data && len && data) memcpy(node->data, data, len);
+        node->len = len;
+        node->next = swv_asset_head;
+        swv_asset_head = node;
+    }
+    pthread_mutex_unlock(&swv_asset_mu);
+}
+
+static void swv_asset_clear_all(void) {
+    pthread_mutex_lock(&swv_asset_mu);
+    StradaWVAsset *cur = swv_asset_head;
+    swv_asset_head = NULL;
+    pthread_mutex_unlock(&swv_asset_mu);
+    while (cur) {
+        StradaWVAsset *nx = cur->next;
+        free(cur->path);
+        free(cur->mime);
+        free(cur->data);
+        free(cur);
+        cur = nx;
+    }
+}
+
+static void swv_write_all(int fd, const void *buf, size_t n) {
+    const unsigned char *p = (const unsigned char *)buf;
+    while (n > 0) {
+        ssize_t w = send(fd, p, n, 0);
+        if (w <= 0) return;
+        p += w;
+        n -= (size_t)w;
+    }
+}
+
+static void *swv_asset_server_loop(void *arg) {
+    (void)arg;
+    for (;;) {
+        int lfd = swv_asset_fd;
+        if (!swv_asset_running || lfd < 0) break;
+        struct pollfd pfd;
+        pfd.fd = lfd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        int pr = poll(&pfd, 1, 100);
+        if (pr <= 0) continue;
+        if (!swv_asset_running) break;
+        struct sockaddr_in cli;
+        socklen_t clen = sizeof(cli);
+        int cfd = accept(lfd, (struct sockaddr *)&cli, &clen);
+        if (cfd < 0) {
+            if (!swv_asset_running) break;
+            continue;
+        }
+        char req[4096];
+        ssize_t r = recv(cfd, req, sizeof(req) - 1, 0);
+        if (r <= 0) { close(cfd); continue; }
+        req[r] = '\0';
+
+        char method[16] = {0}, raw_url[2048] = {0};
+        if (sscanf(req, "%15s %2047s", method, raw_url) != 2 ||
+            (strcmp(method, "GET") != 0 && strcmp(method, "HEAD") != 0)) {
+            const char *resp = "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            swv_write_all(cfd, resp, strlen(resp));
+            close(cfd);
+            continue;
+        }
+        char *q = strchr(raw_url, '?');
+        if (q) *q = '\0';
+        char *hash = strchr(raw_url, '#');
+        if (hash) *hash = '\0';
+
+        char prefix[64];
+        snprintf(prefix, sizeof(prefix), "/%s/", swv_asset_token);
+        size_t plen = strlen(prefix);
+        if (strncmp(raw_url, prefix, plen) != 0) {
+            const char *resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            swv_write_all(cfd, resp, strlen(resp));
+            close(cfd);
+            continue;
+        }
+        const char *asset_path = raw_url + plen - 1;
+        unsigned char *copy_data = NULL;
+        size_t copy_len = 0;
+        char copy_mime[256] = "application/octet-stream";
+        int found = 0;
+
+        pthread_mutex_lock(&swv_asset_mu);
+        StradaWVAsset *cur = swv_asset_head;
+        while (cur) {
+            if (strcmp(cur->path, asset_path) == 0) {
+                found = 1;
+                copy_len = cur->len;
+                snprintf(copy_mime, sizeof(copy_mime), "%s", cur->mime);
+                if (copy_len > 0) {
+                    copy_data = (unsigned char *)malloc(copy_len);
+                    if (copy_data) memcpy(copy_data, cur->data, copy_len);
+                }
+                break;
+            }
+            cur = cur->next;
+        }
+        pthread_mutex_unlock(&swv_asset_mu);
+
+        if (!found) {
+            const char *resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            swv_write_all(cfd, resp, strlen(resp));
+        } else {
+            char hdr[512];
+            int hn = snprintf(hdr, sizeof(hdr),
+                "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                copy_mime, copy_len);
+            swv_write_all(cfd, hdr, (size_t)hn);
+            if (strcmp(method, "GET") == 0 && copy_data && copy_len > 0) {
+                swv_write_all(cfd, copy_data, copy_len);
+            }
+            free(copy_data);
+        }
+        close(cfd);
+    }
+    return NULL;
+}
+#endif
 }
 
 # ============================================================================
@@ -259,6 +587,11 @@ func create(int $debug) int {
     my int $ret = 0;
     __C__ {
         webview_t w = webview_create((int)strada_to_int(debug), NULL);
+        if (w) {
+            swv_install_ui_delegate(
+                webview_get_native_handle(w, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER),
+                webview_get_window(w));
+        }
         ret = strada_new_int((int64_t)(intptr_t)w);
     }
     return $ret;
@@ -269,6 +602,11 @@ func create_with_window(int $debug, int $native_window) int {
     __C__ {
         void *win = (void *)(intptr_t)strada_to_int(native_window);
         webview_t w = webview_create((int)strada_to_int(debug), win);
+        if (w) {
+            swv_install_ui_delegate(
+                webview_get_native_handle(w, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER),
+                webview_get_window(w));
+        }
         ret = strada_new_int((int64_t)(intptr_t)w);
     }
     return $ret;
@@ -279,7 +617,11 @@ func destroy(int $w) int {
     __C__ {
         webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
         if (wv) {
+            swv_uninstall_hooks(
+                webview_get_native_handle(wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER),
+                webview_get_window(wv));
             swv_remove_all_for_webview(wv);
+            swv_remove_wincb(wv);
             if (swv_menu_cb) {
                 strada_decref(swv_menu_cb);
                 swv_menu_cb = NULL;
@@ -684,5 +1026,434 @@ func set_fullscreen(int $w, int $fs) void {
         if (wv) {
             swv_window_set_fullscreen(webview_get_window(wv), (int)strada_to_int(fs));
         }
+    }
+}
+
+# ============================================================================
+# Window Delegates, Drag-and-Drop, Geometry & State
+# ============================================================================
+
+# Callback receives ($w) and returns 1 to allow closing, 0 to cancel/veto.
+func on_closing(int $w, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            StradaWVWinCbNode *node = swv_get_wincb(wv, 1);
+            if (node) {
+                if (node->close_cb) { strada_decref(node->close_cb); node->close_cb = NULL; }
+                if (!swv_is_undef(cb)) {
+                    strada_incref(cb);
+                    node->close_cb = cb;
+                    ret = strada_new_int(swv_window_set_on_closing(webview_get_window(wv), swv_close_trampoline, node) ? 1 : 0);
+                } else {
+                    ret = strada_new_int(swv_window_set_on_closing(webview_get_window(wv), NULL, NULL) ? 1 : 0);
+                }
+            }
+        }
+    }
+    return $ret;
+}
+
+# Callback receives newline-separated dropped file paths.
+func on_file_drop(int $w, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) {
+            StradaWVWinCbNode *node = swv_get_wincb(wv, 1);
+            if (node) {
+                if (node->drop_cb) { strada_decref(node->drop_cb); node->drop_cb = NULL; }
+                if (!swv_is_undef(cb)) {
+                    strada_incref(cb);
+                    node->drop_cb = cb;
+                    ret = strada_new_int(swv_window_set_file_drop(webview_get_window(wv), swv_drop_trampoline, node) ? 1 : 0);
+                } else {
+                    ret = strada_new_int(swv_window_set_file_drop(webview_get_window(wv), NULL, NULL) ? 1 : 0);
+                }
+            }
+        }
+    }
+    return $ret;
+}
+
+func set_position(int $w, int $x, int $y) void {
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) swv_window_set_position(webview_get_window(wv), (int)strada_to_int(x), (int)strada_to_int(y));
+    }
+}
+
+func get_position(int $w) scalar {
+    my scalar $res = undef;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        int x = 0, y = 0;
+        if (wv) swv_window_get_position(webview_get_window(wv), &x, &y);
+        StradaValue *hv = strada_new_hash();
+        strada_hash_set_take(hv->value.hv, "x", strada_new_int(x));
+        strada_hash_set_take(hv->value.hv, "y", strada_new_int(y));
+        res = strada_ref_create_take(hv);
+    }
+    return $res;
+}
+
+func get_size(int $w) scalar {
+    my scalar $res = undef;
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        int ww = 0, hh = 0;
+        if (wv) swv_window_get_size(webview_get_window(wv), &ww, &hh);
+        StradaValue *hv = strada_new_hash();
+        strada_hash_set_take(hv->value.hv, "width", strada_new_int(ww));
+        strada_hash_set_take(hv->value.hv, "height", strada_new_int(hh));
+        res = strada_ref_create_take(hv);
+    }
+    return $res;
+}
+
+func center(int $w) void {
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) swv_window_center(webview_get_window(wv));
+    }
+}
+
+func minimize(int $w) void {
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) swv_window_minimize(webview_get_window(wv));
+    }
+}
+
+func maximize(int $w) void {
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        if (wv) swv_window_maximize(webview_get_window(wv));
+    }
+}
+
+# ============================================================================
+# OS Shell Helpers (clipboard, dialogs, tray, notifications, theme, URL/file)
+# ============================================================================
+
+func clipboard_get_text() str {
+    my str $res = "";
+    __C__ {
+        char *s = swv_clipboard_get();
+        if (s) {
+            strada_decref(res);
+            res = strada_new_str(s);
+            free(s);
+        }
+    }
+    return $res;
+}
+
+func clipboard_set_text(str $text) int {
+    my int $ret = 0;
+    __C__ {
+        char *s = strada_to_str(text);
+        ret = strada_new_int(swv_clipboard_set(s) ? 1 : 0);
+        free(s);
+    }
+    return $ret;
+}
+
+# $filters format: "Images:png,jpg,jpeg;Text:txt,md" or "png,jpg" or ""
+func open_file_dialog(int $w, str $title, str $filters, int $allow_multiple) str {
+    my str $res = "";
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        char *t = strada_to_str(title);
+        char *f = strada_to_str(filters);
+        char *p = swv_open_file_dialog(wv ? webview_get_window(wv) : NULL, t, f, (int)strada_to_int(allow_multiple), 0);
+        free(t); free(f);
+        if (p) {
+            strada_decref(res);
+            res = strada_new_str(p);
+            free(p);
+        }
+    }
+    return $res;
+}
+
+func open_folder_dialog(int $w, str $title) str {
+    my str $res = "";
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        char *t = strada_to_str(title);
+        char *p = swv_open_file_dialog(wv ? webview_get_window(wv) : NULL, t, "", 0, 1);
+        free(t);
+        if (p) {
+            strada_decref(res);
+            res = strada_new_str(p);
+            free(p);
+        }
+    }
+    return $res;
+}
+
+func save_file_dialog(int $w, str $title, str $default_name, str $filters) str {
+    my str $res = "";
+    __C__ {
+        webview_t wv = (webview_t)(intptr_t)strada_to_int(w);
+        char *t = strada_to_str(title);
+        char *d = strada_to_str(default_name);
+        char *f = strada_to_str(filters);
+        char *p = swv_save_file_dialog(wv ? webview_get_window(wv) : NULL, t, d, f);
+        free(t); free(d); free(f);
+        if (p) {
+            strada_decref(res);
+            res = strada_new_str(p);
+            free(p);
+        }
+    }
+    return $res;
+}
+
+func tray_create(str $title, str $tooltip, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(title);
+        char *tt = strada_to_str(tooltip);
+        int tid = swv_tray_create(t, tt, swv_tray_trampoline, NULL);
+        free(t); free(tt);
+        if (tid > 0 && !swv_is_undef(cb)) {
+            StradaWVTrayCbNode *node = (StradaWVTrayCbNode *)calloc(1, sizeof(StradaWVTrayCbNode));
+            if (node) {
+                node->tray_id = tid;
+                strada_incref(cb);
+                node->cb = cb;
+                node->next = swv_traycb_head;
+                swv_traycb_head = node;
+            }
+        }
+        ret = strada_new_int((int64_t)tid);
+    }
+    return $ret;
+}
+
+func tray_set_title(int $tray_id, str $title) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(title);
+        ret = strada_new_int(swv_tray_set_title((int)strada_to_int(tray_id), t) ? 1 : 0);
+        free(t);
+    }
+    return $ret;
+}
+
+func tray_destroy(int $tray_id) int {
+    my int $ret = 0;
+    __C__ {
+        int tid = (int)strada_to_int(tray_id);
+        StradaWVTrayCbNode **pp = &swv_traycb_head;
+        while (*pp) {
+            StradaWVTrayCbNode *cur = *pp;
+            if (cur->tray_id == tid) {
+                *pp = cur->next;
+                if (cur->cb) strada_decref(cur->cb);
+                free(cur);
+                break;
+            }
+            pp = &cur->next;
+        }
+        ret = strada_new_int(swv_tray_destroy(tid) ? 1 : 0);
+    }
+    return $ret;
+}
+
+func notify(str $title, str $body) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(title);
+        char *b = strada_to_str(body);
+        ret = strada_new_int(swv_notify(t, b) ? 1 : 0);
+        free(t); free(b);
+    }
+    return $ret;
+}
+
+func is_dark_mode() int {
+    my int $ret = 0;
+    __C__ {
+        ret = strada_new_int(swv_is_dark_mode() ? 1 : 0);
+    }
+    return $ret;
+}
+
+func on_theme_changed(scalar $cb) void {
+    __C__ {
+        if (swv_theme_cb) {
+            strada_decref(swv_theme_cb);
+            swv_theme_cb = NULL;
+        }
+        if (!swv_is_undef(cb)) {
+            strada_incref(cb);
+            swv_theme_cb = cb;
+            swv_on_theme_changed(swv_theme_trampoline, NULL);
+        } else {
+            swv_on_theme_changed(NULL, NULL);
+        }
+    }
+}
+
+func open_url(str $url) int {
+    my int $ret = 0;
+    __C__ {
+        char *u = strada_to_str(url);
+        ret = strada_new_int(swv_open_url(u) ? 1 : 0);
+        free(u);
+    }
+    return $ret;
+}
+
+func reveal_in_file_manager(str $path) int {
+    my int $ret = 0;
+    __C__ {
+        char *p = strada_to_str(path);
+        ret = strada_new_int(swv_reveal_file(p) ? 1 : 0);
+        free(p);
+    }
+    return $ret;
+}
+
+# ============================================================================
+# Built-in In-Memory Loopback Asset Server
+# ============================================================================
+
+func register_asset(str $path, str $content_type, str $data) void {
+    __C__ {
+#if !defined(_WIN32)
+        char *p = strada_to_str(path);
+        char *m = strada_to_str(content_type);
+        char *d = strada_to_str(data);
+        swv_asset_put_bytes(p, m, (const unsigned char *)d, d ? strlen(d) : 0);
+        free(p); free(m); free(d);
+#else
+        (void)path; (void)content_type; (void)data;
+#endif
+    }
+}
+
+func register_asset_file(str $path, str $content_type, str $disk_path) int {
+    my int $ret = 0;
+    __C__ {
+#if !defined(_WIN32)
+        char *p = strada_to_str(path);
+        char *m = strada_to_str(content_type);
+        char *dp = strada_to_str(disk_path);
+        FILE *fp = dp ? fopen(dp, "rb") : NULL;
+        if (fp) {
+            fseek(fp, 0, SEEK_END);
+            long sz = ftell(fp);
+            fseek(fp, 0, SEEK_SET);
+            if (sz >= 0) {
+                unsigned char *buf = (unsigned char *)malloc(sz > 0 ? (size_t)sz : 1);
+                if (buf) {
+                    size_t got = sz > 0 ? fread(buf, 1, (size_t)sz, fp) : 0;
+                    swv_asset_put_bytes(p, m, buf, got);
+                    free(buf);
+                    ret = strada_new_int(1);
+                }
+            }
+            fclose(fp);
+        }
+        free(p); free(m); free(dp);
+#else
+        (void)path; (void)content_type; (void)disk_path;
+#endif
+    }
+    return $ret;
+}
+
+func clear_assets() void {
+    __C__ {
+#if !defined(_WIN32)
+        swv_asset_clear_all();
+#endif
+    }
+}
+
+func start_asset_server() int {
+    my int $port = 0;
+    __C__ {
+#if !defined(_WIN32)
+        if (swv_asset_running && swv_asset_port > 0) {
+            port = strada_new_int(swv_asset_port);
+        } else {
+            int fd = socket(AF_INET, SOCK_STREAM, 0);
+            if (fd >= 0) {
+                int one = 1;
+                setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+                struct sockaddr_in addr;
+                memset(&addr, 0, sizeof(addr));
+                addr.sin_family = AF_INET;
+                addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                addr.sin_port = 0;
+                if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0 && listen(fd, 16) == 0) {
+                    socklen_t alen = sizeof(addr);
+                    if (getsockname(fd, (struct sockaddr *)&addr, &alen) == 0) {
+                        swv_asset_gen_token();
+                        swv_asset_fd = fd;
+                        swv_asset_port = ntohs(addr.sin_port);
+                        swv_asset_running = 1;
+                        if (pthread_create(&swv_asset_thread, NULL, swv_asset_server_loop, NULL) == 0) {
+                            port = strada_new_int(swv_asset_port);
+                        } else {
+                            swv_asset_running = 0;
+                            swv_asset_port = 0;
+                            swv_asset_fd = -1;
+                            close(fd);
+                        }
+                    } else {
+                        close(fd);
+                    }
+                } else {
+                    close(fd);
+                }
+            }
+        }
+#endif
+    }
+    return $port;
+}
+
+func asset_url(str $path) str {
+    my str $url = "";
+    __C__ {
+#if !defined(_WIN32)
+        if (swv_asset_running && swv_asset_port > 0) {
+            char *p = strada_to_str(path);
+            const char *rel = (p && p[0] == '/') ? (p + 1) : (p ? p : "");
+            char buf[2048];
+            snprintf(buf, sizeof(buf), "http://127.0.0.1:%d/%s/%s", swv_asset_port, swv_asset_token, rel);
+            free(p);
+            strada_decref(url);
+            url = strada_new_str(buf);
+        }
+#else
+        (void)path;
+#endif
+    }
+    return $url;
+}
+
+func stop_asset_server() void {
+    __C__ {
+#if !defined(_WIN32)
+        if (swv_asset_running) {
+            swv_asset_running = 0;
+            int fd = swv_asset_fd;
+            swv_asset_fd = -1;
+            swv_asset_port = 0;
+            if (fd >= 0) {
+                shutdown(fd, SHUT_RDWR);
+                close(fd);
+            }
+            pthread_join(swv_asset_thread, NULL);
+        }
+#endif
     }
 }

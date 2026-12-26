@@ -763,3 +763,159 @@ func treeview_selected_index(int $tv) int {
 func treeview_on_selected(int $tv, scalar $cb) void {
     libui::treeview_on_selected($tv, $cb);
 }
+
+# ============================================================================
+# OS Shell Helpers (Portable API)
+# ============================================================================
+
+func clipboard_get_text() str {
+    return libui::clipboard_get_text();
+}
+
+func clipboard_set_text(str $text) int {
+    return libui::clipboard_set_text($text);
+}
+
+func is_dark_mode() int {
+    return libui::is_dark_mode();
+}
+
+func notify(str $title, str $body) int {
+    return libui::notify($title, $body);
+}
+
+func open_url(str $url) int {
+    return libui::open_url($url);
+}
+
+func reveal_in_file_manager(str $path) int {
+    return libui::reveal_in_file_manager($path);
+}
+
+func open_folder_dialog(int $parent, str $title, scalar $cb) void {
+    my str $res = libui::open_folder_dialog($parent, $title);
+    if (defined($cb)) { $cb->($res); }
+}
+
+func open_file_dialog_filtered(int $parent, str $title, str $filters, int $allow_multiple, scalar $cb) void {
+    my str $res = libui::open_file_filtered($parent, $title, $filters, $allow_multiple);
+    if (defined($cb)) { $cb->($res); }
+}
+
+func save_file_dialog_filtered(int $parent, str $title, str $default_name, str $filters, scalar $cb) void {
+    my str $res = libui::save_file_filtered($parent, $title, $default_name, $filters);
+    if (defined($cb)) { $cb->($res); }
+}
+
+func tray_create(str $title, str $tooltip, scalar $cb) int {
+    return libui::tray_create($title, $tooltip, $cb);
+}
+
+func tray_set_title(int $tray_id, str $title) int {
+    return libui::tray_set_title($tray_id, $title);
+}
+
+func tray_destroy(int $tray_id) int {
+    return libui::tray_destroy($tray_id);
+}
+
+func window_on_file_drop(int $w, scalar $cb) int {
+    return libui::window_on_file_drop($w, $cb);
+}
+
+# ============================================================================
+# Scroll, Child Window, Unified 2D Canvas, RGBA Image, Table/Text/Shortcuts
+# ============================================================================
+
+func new_scroll(int $child) int {
+    return libui::new_scroll_area($child);
+}
+
+func new_child_window(int $parent, str $title, int $width, int $height, int $modal) int {
+    my int $w = libui::new_window($title, $width, $height, 0);
+    libui::window_center($w);
+    if ($modal) {
+        libui::window_show_modal($w, $parent);
+    }
+    return $w;
+}
+
+func new_canvas(int $width, int $height, scalar $draw_cb) int {
+    my int $a = libui::new_scrolling_area({
+        "draw" => func (int $area, scalar $p) void {
+            if (defined($draw_cb) && defined($p)) {
+                $draw_cb->(int($p->{"context"}), $p->{"area_width"}, $p->{"area_height"});
+            }
+        }
+    }, $width, $height);
+    return $a;
+}
+
+func canvas_redraw(int $canvas) void {
+    libui::area_queue_redraw_all($canvas);
+}
+
+func canvas_clear(int $ctx, num $w, num $h, num $r, num $g, num $b, num $a) void {
+    libui::draw_fill_rect($ctx, 0.0, 0.0, $w, $h, $r, $g, $b, $a);
+}
+
+func canvas_fill_rect(int $ctx, num $x, num $y, num $w, num $h, num $r, num $g, num $b, num $a) void {
+    libui::draw_fill_rect($ctx, $x, $y, $w, $h, $r, $g, $b, $a);
+}
+
+func canvas_stroke_rect(int $ctx, num $x, num $y, num $w, num $h, num $line_w, num $r, num $g, num $b, num $a) void {
+    libui::draw_stroke_rect($ctx, $x, $y, $w, $h, $r, $g, $b, $a, $line_w);
+}
+
+func canvas_fill_circle(int $ctx, num $cx, num $cy, num $radius, num $r, num $g, num $b, num $a) void {
+    libui::draw_fill_circle($ctx, $cx, $cy, $radius, $r, $g, $b, $a);
+}
+
+func canvas_draw_line(int $ctx, num $x1, num $y1, num $x2, num $y2, num $line_w, num $r, num $g, num $b, num $a) void {
+    my int $p = libui::draw_new_path(libui::DRAW_FILL_WINDING());
+    libui::draw_path_new_figure($p, $x1, $y1);
+    libui::draw_path_line_to($p, $x2, $y2);
+    libui::draw_path_end($p);
+    libui::draw_stroke_solid($ctx, $p, $r, $g, $b, $a, $line_w, libui::DRAW_CAP_ROUND(), libui::DRAW_JOIN_ROUND());
+    libui::draw_free_path($p);
+}
+
+func canvas_draw_text(int $ctx, str $text, num $x, num $y, num $size, num $r, num $g, num $b, num $a) void {
+    libui::draw_text($ctx, $text, $x, $y, 1000.0, "sans-serif", $size, $r, $g, $b, $a, libui::TEXT_ALIGN_LEFT());
+}
+
+func new_rgba_image(int $width, int $height) int {
+    return libui::new_rgba_image($width, $height);
+}
+
+func rgba_image_update_ptr(int $img, int $rgba_ptr, int $width, int $height) int {
+    return libui::rgba_image_update_ptr($img, $rgba_ptr, $width, $height);
+}
+
+func rgba_image_update(int $img, str $rgba_bytes, int $width, int $height) int {
+    return libui::rgba_image_update($img, $rgba_bytes, $width, $height);
+}
+
+func rgba_image_fill(int $img, int $r, int $g, int $b, int $a) int {
+    return libui::rgba_image_fill($img, $r, $g, $b, $a);
+}
+
+func table_sort(int $t, int $col, int $ascending) void {
+    libui::table_sort_by_column($t, $col, $ascending);
+}
+
+func table_set_column_width(int $t, int $col, int $width) void {
+    libui::table_set_column_width($t, $col, $width);
+}
+
+func textarea_get_selection(int $ta) scalar {
+    return libui::multiline_entry_get_selection($ta);
+}
+
+func textarea_insert(int $ta, str $text) void {
+    libui::multiline_entry_insert($ta, $text);
+}
+
+func window_add_shortcut(int $w, str $shortcut, scalar $cb) int {
+    return libui::window_add_shortcut($w, $shortcut, $cb);
+}

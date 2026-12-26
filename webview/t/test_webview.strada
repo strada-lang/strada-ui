@@ -91,6 +91,44 @@ func main() int {
     ok(WebView::run($w) == WebView::ERROR_OK(), "WebView::run exited cleanly after terminate");
     ok($state{"dispatched"} == 1, "dispatch closure executed inside event loop");
 
+    # Window delegate, file-drop registration & geometry APIs
+    ok(WebView::on_closing($w, func (int $wv) int { return 1; }) == 1, "on_closing registered cleanly");
+    ok(WebView::on_file_drop($w, func (str $paths) void {}) == 1, "on_file_drop registered cleanly");
+    ok(WebView::on_file_drop($w, undef) == 1, "on_file_drop cleared cleanly");
+    WebView::set_position($w, 120, 140);
+    my scalar $pos = WebView::get_position($w);
+    my scalar $sz = WebView::get_size($w);
+    ok(defined($pos) && defined($sz) && int($sz->{"width"}) > 0, "get_position/get_size return geometry");
+    WebView::center($w);
+
+    # OS shell helpers (non-blocking)
+    my int $dm = WebView::is_dark_mode();
+    ok($dm == 0 || $dm == 1, "is_dark_mode returns boolean");
+    my str $clip_orig = WebView::clipboard_get_text();
+    my str $clip_tok = "strada-ui-webview-test-123";
+    ok(WebView::clipboard_set_text($clip_tok) == 1, "clipboard_set_text succeeded");
+    ok(WebView::clipboard_get_text() eq $clip_tok, "clipboard_get_text round-tripped");
+    WebView::clipboard_set_text($clip_orig);
+
+    my int $tid = WebView::tray_create("SWV", "Strada WebView Test", func (int $id) void {});
+    ok($tid > 0, "tray_create returned handle");
+    ok(WebView::tray_set_title($tid, "SWV2") == 1, "tray_set_title succeeded");
+    ok(WebView::tray_destroy($tid) == 1, "tray_destroy succeeded");
+
+    # In-memory loopback asset server
+    WebView::register_asset("/hello.txt", "text/plain", "hello-from-ram");
+    my int $aport = WebView::start_asset_server();
+    ok($aport > 0, "start_asset_server bound ephemeral loopback port " . $aport);
+    my str $aurl = WebView::asset_url("/hello.txt");
+    ok(length($aurl) > 0, "asset_url returned tokenized URL");
+    my str $body = core::qx("curl -sf --max-time 3 '" . $aurl . "'");
+    ok($body eq "hello-from-ram", "asset server served registered asset over HTTP 200");
+    my str $bad = core::qx("curl -s -o /dev/null -w '%{http_code}' --max-time 3 'http://127.0.0.1:" . $aport . "/badtoken/hello.txt'");
+    ok($bad eq "403", "asset server rejected wrong token with 403");
+    WebView::clear_assets();
+    WebView::stop_asset_server();
+    ok(WebView::asset_url("/hello.txt") eq "", "asset_url empty after stop_asset_server");
+
     ok(WebView::destroy($w) == WebView::ERROR_OK(), "WebView::destroy succeeded");
 
     say("1.." . ($passed + $failed));

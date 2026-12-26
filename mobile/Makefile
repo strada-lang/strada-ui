@@ -16,7 +16,7 @@ HOST_CFLAGS = -O2 -std=c99 -Wno-unused-variable -Wno-unused-function -Wno-return
               -I$(STRADA_RT) -Iinclude
 HOST_LIBS   = -lm -lpthread -ldl
 
-.PHONY: all transpile host-test test ios android clean
+.PHONY: all transpile host-test test ios ios-sim-bundle ios-sim-run android android-emu-run clean
 
 all: transpile
 ifeq ($(UNAME_S),Darwin)
@@ -47,9 +47,36 @@ ios:
 	STRADA_SRC="$(STRADA_SRC)" STRADAC="$(STRADAC)" STRADA_LIB="$(STRADA_LIB)" STRADA_RT="$(STRADA_RT)" \
 		bash ios/build-ios.sh
 
+ios-sim-bundle: ios
+	@mkdir -p $(BUILD_DIR)/ios-sim/StradaMobileApp.app
+	@cp $(BUILD_DIR)/ios-sim/StradaMobileApp $(BUILD_DIR)/ios-sim/StradaMobileApp.app/StradaMobileApp
+	@printf '%s\n' \
+		'<?xml version="1.0" encoding="UTF-8"?>' \
+		'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+		'<plist version="1.0"><dict>' \
+		'<key>CFBundleExecutable</key><string>StradaMobileApp</string>' \
+		'<key>CFBundleIdentifier</key><string>org.strada.mobile</string>' \
+		'<key>CFBundleName</key><string>StradaMobileApp</string>' \
+		'<key>CFBundlePackageType</key><string>APPL</string>' \
+		'<key>CFBundleShortVersionString</key><string>1.0</string>' \
+		'<key>CFBundleVersion</key><string>1</string>' \
+		'<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>' \
+		'<key>NSPhotoLibraryUsageDescription</key><string>Select photos inside your Strada app.</string>' \
+		'<key>NSFaceIDUsageDescription</key><string>Authenticate inside your Strada app.</string>' \
+		'</dict></plist>' > $(BUILD_DIR)/ios-sim/StradaMobileApp.app/Info.plist
+	@echo "✓ Packaged $(BUILD_DIR)/ios-sim/StradaMobileApp.app"
+
+ios-sim-run: ios-sim-bundle
+	xcrun simctl install booted $(BUILD_DIR)/ios-sim/StradaMobileApp.app
+	xcrun simctl launch booted org.strada.mobile
+
 android:
 	STRADA_SRC="$(STRADA_SRC)" STRADAC="$(STRADAC)" STRADA_LIB="$(STRADA_LIB)" STRADA_RT="$(STRADA_RT)" \
 		bash android/build-android.sh
+
+android-emu-run: android
+	adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+	adb shell am start -n org.strada.mobile/.MainActivity
 
 clean:
 	rm -rf $(BUILD_DIR) $(TEST_BIN)

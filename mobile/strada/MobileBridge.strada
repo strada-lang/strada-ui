@@ -46,7 +46,64 @@ func _get_html() str {
     return $app_html;
 }
 
+func device_capabilities() scalar {
+    return [
+        "haptic",
+        "secure_set",
+        "secure_get",
+        "secure_delete",
+        "share",
+        "notify",
+        "clipboard_get",
+        "clipboard_set",
+        "device_info",
+        "pick_photo",
+        "biometric_auth"
+    ];
+}
+
+func device_js_bridge() str {
+    return "<script>(function(){" .
+        "if(window.stradaDevice)return;" .
+        "var pending={},seq=0;" .
+        "window.__stradaDeviceResolve=function(id,raw){" .
+        "var p=pending[id];if(!p)return;delete pending[id];" .
+        "try{var d=(typeof raw==='string')?JSON.parse(raw):raw;" .
+        "if(d&&d.ok===0)p.reject(new Error(d.error||'device error'));else p.resolve(d?d.result:null);}" .
+        "catch(e){p.reject(e);}};" .
+        "function call(action,payload){" .
+        "var id=++seq,json=JSON.stringify(payload||{});" .
+        "return new Promise(function(resolve,reject){" .
+        "pending[id]={resolve:resolve,reject:reject};" .
+        "if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.stradaDevice){" .
+        "window.webkit.messageHandlers.stradaDevice.postMessage({id:id,action:action,payload:json});" .
+        "}else if(window.StradaDevice&&typeof window.StradaDevice.invoke==='function'){" .
+        "try{var r=window.StradaDevice.invoke(id,action,json);if(typeof r==='string'&&r.length>0)window.__stradaDeviceResolve(id,r);}catch(e){delete pending[id];reject(e);}" .
+        "}else{delete pending[id];resolve({ok:0,unsupported:true,action:action});}" .
+        "});}" .
+        "window.stradaDevice={" .
+        "call:call," .
+        "haptic:function(s){return call('haptic',{style:s||'medium'});}," .
+        "secureSet:function(k,v){return call('secure_set',{key:k,value:v});}," .
+        "secureGet:function(k){return call('secure_get',{key:k});}," .
+        "secureDelete:function(k){return call('secure_delete',{key:k});}," .
+        "share:function(t){return call('share',{text:t});}," .
+        "notify:function(title,body){return call('notify',{title:title,body:body});}," .
+        "clipboardGet:function(){return call('clipboard_get',{});}," .
+        "clipboardSet:function(t){return call('clipboard_set',{text:t});}," .
+        "deviceInfo:function(){return call('device_info',{});}," .
+        "pickPhoto:function(){return call('pick_photo',{});}," .
+        "biometricAuth:function(r){return call('biometric_auth',{reason:r||'Authenticate'});}" .
+        "};})();</script>";
+}
+
 func _dispatch(str $method, str $args_json) str {
+    if ($method eq "_device.capabilities") {
+        return JSON::encode({ "ok" => 1, "result" => MobileBridge::device_capabilities() });
+    }
+    if ($method eq "_device.js_bridge") {
+        return JSON::encode({ "ok" => 1, "result" => MobileBridge::device_js_bridge() });
+    }
     if (!exists(%handlers, $method)) {
         return JSON::encode({ "ok" => 0, "error" => "Unknown RPC method: " . $method });
     }

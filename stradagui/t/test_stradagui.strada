@@ -193,6 +193,36 @@ func main() int {
         ok($tree != 0 && StradaGUI::treeview_selected_index($tree) == -1 && StradaGUI::treeview_selected_id($tree) eq "", "StradaGUI TreeView API works");
         StradaGUI::treeview_clear($tree);
 
+        # Portable OS shell, scroll, canvas, RGBA image, table sort/width, textarea sel/insert, shortcut
+        my int $stbl = StradaGUI::new_table(["Key", "Val"], 0);
+        StradaGUI::table_append_row($stbl, ["Zebra", "1"]);
+        StradaGUI::table_append_row($stbl, ["Alpha", "2"]);
+        StradaGUI::table_sort($stbl, 0, 1);
+        ok(StradaGUI::table_get_cell($stbl, 0, 0) eq "Alpha" && StradaGUI::table_get_cell($stbl, 1, 0) eq "Zebra", "StradaGUI table_sort ascending works");
+        StradaGUI::table_set_column_width($stbl, 0, 150);
+        my int $scr = StradaGUI::new_scroll(StradaGUI::new_label("Scrollable"));
+        my int $cvs = StradaGUI::new_canvas(120, 80, func (int $ctx, num $cw, num $ch) void {
+            StradaGUI::canvas_clear($ctx, $cw, $ch, 0.1, 0.1, 0.2, 1.0);
+            StradaGUI::canvas_fill_rect($ctx, 10.0, 10.0, 40.0, 20.0, 0.9, 0.3, 0.2, 1.0);
+            StradaGUI::canvas_stroke_rect($ctx, 8.0, 8.0, 44.0, 24.0, 2.0, 1.0, 1.0, 1.0, 1.0);
+            StradaGUI::canvas_fill_circle($ctx, 80.0, 40.0, 14.0, 0.2, 0.8, 0.5, 1.0);
+            StradaGUI::canvas_draw_line($ctx, 0.0, 0.0, $cw, $ch, 1.5, 1.0, 1.0, 0.0, 1.0);
+            StradaGUI::canvas_draw_text($ctx, "Hi", 12.0, 50.0, 12.0, 1.0, 1.0, 1.0, 1.0);
+        });
+        StradaGUI::canvas_redraw($cvs);
+        my int $rimg = StradaGUI::new_rgba_image(48, 32);
+        ok($scr != 0 && $cvs != 0 && $rimg != 0 && StradaGUI::rgba_image_fill($rimg, 50, 100, 200, 255) == 1, "StradaGUI new_scroll, new_canvas & new_rgba_image work");
+        StradaGUI::box_append($vbox, $stbl, 0);
+        StradaGUI::box_append($vbox, $scr, 0);
+        StradaGUI::box_append($vbox, $cvs, 0);
+        StradaGUI::box_append($vbox, $rimg, 0);
+        my scalar $tasel = StradaGUI::textarea_get_selection($ta);
+        StradaGUI::textarea_insert($ta, "!");
+        ok(defined($tasel) && exists($tasel, "start") && length(StradaGUI::textarea_get_text($ta)) > 0, "StradaGUI textarea_get_selection & textarea_insert work");
+        my int $dm = StradaGUI::is_dark_mode();
+        ok(($dm == 0 || $dm == 1) && StradaGUI::clipboard_set_text("stradagui-clip") == 1, "StradaGUI is_dark_mode & clipboard_set_text work");
+        ok(StradaGUI::window_on_file_drop($win, func (str $p) void {}) == 1 && StradaGUI::window_add_shortcut($win, "Cmd+K", func (int $wd) void {}) == 1, "StradaGUI window_on_file_drop & window_add_shortcut work");
+
         StradaGUI::window_set_child($win, $tabs);
 
         StradaGUI::queue_main(func () void {

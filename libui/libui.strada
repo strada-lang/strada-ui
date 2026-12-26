@@ -71,8 +71,13 @@ __C__ {
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <time.h>
 #include "ui.h"
+#if !defined(_WIN32)
+#include <unistd.h>
+#include <sys/wait.h>
+#endif
 #ifdef __APPLE__
 #include <objc/objc.h>
 #include <objc/runtime.h>
@@ -185,6 +190,256 @@ typedef struct StradaUIKeyNode {
     struct StradaUIKeyNode *next;
 } StradaUIKeyNode;
 
+typedef struct StradaUIShortcutNode {
+    uiWindow *win;
+    void *native_win;
+    char *key;
+    unsigned int mods; /* 1=cmd/super, 2=shift, 4=opt/alt, 8=ctrl */
+    StradaValue *cb;
+    struct StradaUIShortcutNode *next;
+} StradaUIShortcutNode;
+
+static StradaUIShortcutNode *sui_shortcut_head = NULL;
+
+typedef struct StradaUIRgbaImgNode {
+    uiControl *ctrl;
+    void *view;
+    int width;
+    int height;
+    struct StradaUIRgbaImgNode *next;
+} StradaUIRgbaImgNode;
+
+static StradaUIRgbaImgNode *sui_rgba_head = NULL;
+
+typedef struct StradaUIScrollNode {
+    uiControl *outer;
+    uiControl *child;
+    struct StradaUIScrollNode *next;
+} StradaUIScrollNode;
+
+static StradaUIScrollNode *sui_scroll_head = NULL;
+
+static void sui_scroll_destroy_for(uiControl *outer) {
+    StradaUIScrollNode **pp = &sui_scroll_head;
+    while (*pp) {
+        StradaUIScrollNode *cur = *pp;
+        if (outer == NULL || cur->outer == outer) {
+            *pp = cur->next;
+            if (cur->child) {
+                uiControlDestroy(cur->child);
+            }
+            free(cur);
+            if (outer != NULL) return;
+        } else {
+            pp = &cur->next;
+        }
+    }
+}
+
+static StradaUIRgbaImgNode *sui_rgba_find(uiControl *c) {
+    StradaUIRgbaImgNode *cur = sui_rgba_head;
+    while (cur) {
+        if (cur->ctrl == c) return cur;
+        cur = cur->next;
+    }
+    return NULL;
+}
+
+typedef struct StradaUITrayNode {
+    int tray_id;
+    void *item;
+    void *target;
+    StradaValue *cb;
+    struct StradaUITrayNode *next;
+} StradaUITrayNode;
+
+static StradaUITrayNode *sui_tray_head = NULL;
+static int sui_next_tray_id = 1;
+
+static int sui_str_icmp(const char *a, const char *b) {
+    if (!a) a = "";
+    if (!b) b = "";
+    while (*a && *b) {
+        unsigned char ca = (unsigned char)*a++;
+        unsigned char cb = (unsigned char)*b++;
+        if (ca >= 'A' && ca <= 'Z') ca += 32;
+        if (cb >= 'A' && cb <= 'Z') cb += 32;
+        if (ca != cb) return (int)ca - (int)cb;
+    }
+    return (int)(unsigned char)*a - (int)(unsigned char)*b;
+}
+
+static int sui_sort_col_idx = 0;
+static int sui_sort_asc = 1;
+
+typedef struct StradaUITblSortItem {
+    char **row;
+    char *node_id;
+    int orig_idx;
+} StradaUITblSortItem;
+
+static int sui_tbl_sort_cmp(const void *pa, const void *pb) {
+    const StradaUITblSortItem *a = (const StradaUITblSortItem *)pa;
+    const StradaUITblSortItem *b = (const StradaUITblSortItem *)pb;
+    const char *sa = (a->row && a->row[sui_sort_col_idx]) ? a->row[sui_sort_col_idx] : "";
+    const char *sb = (b->row && b->row[sui_sort_col_idx]) ? b->row[sui_sort_col_idx] : "";
+    int c = sui_str_icmp(sa, sb);
+    return sui_sort_asc ? c : -c;
+}
+
+typedef struct StradaUIDropNode {
+    void *native_win;
+    StradaValue *cb;
+    struct StradaUIDropNode *next;
+} StradaUIDropNode;
+
+static StradaUIDropNode *sui_drop_head = NULL;
+
+#ifdef __APPLE__
+static unsigned long sui_drop_entered_imp(id self, SEL _cmd, id sender) {
+    (void)self; (void)_cmd;
+    typedef id (*msg_id_0)(id, SEL);
+    typedef id (*msg_id_cstr)(id, SEL, const char *);
+    typedef BOOL (*msg_bool_id)(id, SEL, id);
+    id pb = ((msg_id_0)objc_msgSend)(sender, sel_registerName("draggingPasteboard"));
+    id clsStr = (id)objc_getClass("NSString");
+    id fileType = ((msg_id_cstr)objc_msgSend)(clsStr, sel_registerName("stringWithUTF8String:"), "public.file-url");
+    id types = ((msg_id_0)objc_msgSend)(pb, sel_registerName("types"));
+    if (types && fileType && ((msg_bool_id)objc_msgSend)(types, sel_registerName("containsObject:"), fileType)) {
+        return 1UL; /* NSDragOperationCopy */
+    }
+    return 0UL;
+}
+
+static BOOL sui_drop_perform_imp(id self, SEL _cmd, id sender) {
+    (void)_cmd;
+    typedef id (*msg_id_0)(id, SEL);
+    typedef id (*msg_id_cstr)(id, SEL, const char *);
+    typedef id (*msg_id_id)(id, SEL, id);
+    typedef unsigned long (*msg_ul_0)(id, SEL);
+    typedef id (*msg_id_ul)(id, SEL, unsigned long);
+    typedef const char *(*msg_cstr_0)(id, SEL);
+    typedef id (*msg_id_id_id)(id, SEL, id, id);
+    typedef id (*msg_id_bool)(id, SEL, BOOL);
+    id nsw = ((msg_id_0)objc_msgSend)(self, sel_registerName("window"));
+    StradaUIDropNode *dn = sui_drop_head;
+    while (dn) {
+        if (dn->native_win == (void *)nsw) break;
+        dn = dn->next;
+    }
+    if (!dn || !dn->cb) return 0;
+    id pb = ((msg_id_0)objc_msgSend)(sender, sel_registerName("draggingPasteboard"));
+    Class clsNSURL = objc_getClass("NSURL");
+    Class clsArr = objc_getClass("NSArray");
+    Class clsDict = objc_getClass("NSDictionary");
+    Class clsNum = objc_getClass("NSNumber");
+    Class clsStr = objc_getClass("NSString");
+    id classes = ((msg_id_id)objc_msgSend)((id)clsArr, sel_registerName("arrayWithObject:"), (id)clsNSURL);
+    id key = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "NSPasteboardURLReadingFileURLsOnlyKey");
+    id yes = ((msg_id_bool)objc_msgSend)((id)clsNum, sel_registerName("numberWithBool:"), (BOOL)1);
+    id opts = ((msg_id_id_id)objc_msgSend)((id)clsDict, sel_registerName("dictionaryWithObject:forKey:"), yes, key);
+    id urls = ((msg_id_id_id)objc_msgSend)(pb, sel_registerName("readObjectsForClasses:options:"), classes, opts);
+    if (!urls) return 0;
+    unsigned long cnt = ((msg_ul_0)objc_msgSend)(urls, sel_registerName("count"));
+    if (cnt == 0) return 0;
+    size_t cap = 4096, len = 0;
+    char *buf = (char *)malloc(cap);
+    if (!buf) return 0;
+    buf[0] = '\0';
+    for (unsigned long i = 0; i < cnt; i++) {
+        id u = ((msg_id_ul)objc_msgSend)(urls, sel_registerName("objectAtIndex:"), i);
+        id p = u ? ((msg_id_0)objc_msgSend)(u, sel_registerName("path")) : NULL;
+        const char *cs = p ? ((msg_cstr_0)objc_msgSend)(p, sel_registerName("UTF8String")) : NULL;
+        if (!cs) continue;
+        size_t sl = strlen(cs);
+        if (len + sl + 2 > cap) {
+            cap = (len + sl + 2) * 2;
+            char *nb = (char *)realloc(buf, cap);
+            if (!nb) break;
+            buf = nb;
+        }
+        if (len > 0) buf[len++] = '\n';
+        memcpy(buf + len, cs, sl);
+        len += sl;
+        buf[len] = '\0';
+    }
+    if (len > 0) {
+        StradaValue *a0 = strada_new_str(buf);
+        StradaValue *ret = strada_closure_call1_pin(dn->cb, a0);
+        strada_decref(a0);
+        if (ret) strada_decref(ret);
+    }
+    free(buf);
+    return len > 0 ? 1 : 0;
+}
+
+static void sui_tray_action_imp(id self, SEL _cmd, id sender) {
+    (void)_cmd; (void)sender;
+    StradaUITrayNode *tn = sui_tray_head;
+    while (tn) {
+        if (tn->target == (void *)self && tn->cb) {
+            StradaValue *a0 = strada_new_int((int64_t)tn->tray_id);
+            StradaValue *ret = strada_closure_call1_pin(tn->cb, a0);
+            strada_decref(a0);
+            if (ret) strada_decref(ret);
+            return;
+        }
+        tn = tn->next;
+    }
+}
+
+static Class sui_ensure_tray_target_cls(void) {
+    Class cls = objc_getClass("StradaLibuiTrayTarget");
+    if (!cls) {
+        cls = objc_allocateClassPair(objc_getClass("NSObject"), "StradaLibuiTrayTarget", 0);
+        if (cls) {
+            class_addMethod(cls, sel_registerName("handleTray:"), (IMP)sui_tray_action_imp, "v@:@");
+            objc_registerClassPair(cls);
+        }
+    }
+    return cls;
+}
+
+static void sui_apply_ns_file_types(id panel, const char *filters) {
+    if (!panel || !filters || !filters[0]) return;
+    typedef id (*msg_id_0)(id, SEL);
+    typedef id (*msg_id_cstr)(id, SEL, const char *);
+    typedef void (*msg_void_id)(id, SEL, id);
+    Class clsArr = objc_getClass("NSMutableArray");
+    Class clsStr = objc_getClass("NSString");
+    id arr = ((msg_id_0)objc_msgSend)((id)clsArr, sel_registerName("array"));
+    const char *p = filters;
+    while (*p) {
+        const char *semi = strchr(p, ';');
+        size_t glen = semi ? (size_t)(semi - p) : strlen(p);
+        char group[256];
+        if (glen >= sizeof(group)) glen = sizeof(group) - 1;
+        memcpy(group, p, glen);
+        group[glen] = '\0';
+        char *list = strchr(group, ':');
+        list = list ? (list + 1) : group;
+        char *tok = strtok(list, ",");
+        while (tok) {
+            while (*tok == ' ' || *tok == '\t') tok++;
+            if (tok[0] == '*' && tok[1] == '.') tok += 2;
+            else if (tok[0] == '.') tok += 1;
+            size_t tl = strlen(tok);
+            while (tl > 0 && (tok[tl - 1] == ' ' || tok[tl - 1] == '\t')) tok[--tl] = '\0';
+            if (tl > 0 && strcmp(tok, "*") != 0) {
+                id s = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), tok);
+                if (s) ((msg_void_id)objc_msgSend)(arr, sel_registerName("addObject:"), s);
+            }
+            tok = strtok(NULL, ",");
+        }
+        if (!semi) break;
+        p = semi + 1;
+    }
+    if (((unsigned long (*)(id, SEL))objc_msgSend)(arr, sel_registerName("count")) > 0) {
+        ((msg_void_id)objc_msgSend)(panel, sel_registerName("setAllowedFileTypes:"), arr);
+    }
+}
+#endif
+
 static StradaUIKeyNode *sui_key_head = NULL;
 #ifdef __APPLE__
 static id sui_key_monitor = NULL;
@@ -221,6 +476,24 @@ static id sui_key_block_invoke(void *blk, id ev) {
     else {
         id chars = ((msg_id_0)objc_msgSend)(ev, sel_registerName("charactersIgnoringModifiers"));
         if (chars) kstr = ((msg_cstr_0)objc_msgSend)(chars, sel_registerName("UTF8String"));
+    }
+    typedef unsigned long (*msg_ul_0)(id, SEL);
+    unsigned long raw_mods = ((msg_ul_0)objc_msgSend)(ev, sel_registerName("modifierFlags"));
+    unsigned int mods = 0;
+    if (raw_mods & (1UL << 20)) mods |= 1; /* Cmd */
+    if (raw_mods & (1UL << 17)) mods |= 2; /* Shift */
+    if (raw_mods & (1UL << 19)) mods |= 4; /* Opt */
+    if (raw_mods & (1UL << 18)) mods |= 8; /* Ctrl */
+    StradaUIShortcutNode *sc = sui_shortcut_head;
+    while (sc) {
+        if (sc->cb && (!ev_win || sc->native_win == (void *)ev_win) &&
+            sc->mods == mods && sui_str_icmp(sc->key, kstr ? kstr : "") == 0) {
+            StradaValue *sv_w = strada_new_int((int64_t)(intptr_t)sc->win);
+            StradaValue *r = strada_closure_call1_pin(sc->cb, sv_w);
+            if (r) strada_decref(r);
+            return NULL;
+        }
+        sc = sc->next;
     }
     StradaUIKeyNode *cur = sui_key_head;
     while (cur) {
@@ -1183,6 +1456,7 @@ func init_or_die() void {
 
 func uninit() void {
     __C__ {
+        sui_scroll_destroy_for(NULL);
         sui_cb_clear_all();
         uiUninit();
     }
@@ -1248,7 +1522,10 @@ func on_should_quit(scalar $cb) void {
 func control_destroy(int $c) void {
     __C__ {
         uiControl *ctrl = (uiControl *)(intptr_t)strada_to_int(c);
-        if (ctrl) uiControlDestroy(ctrl);
+        if (ctrl) {
+            sui_scroll_destroy_for(ctrl);
+            uiControlDestroy(ctrl);
+        }
     }
 }
 
@@ -4432,4 +4709,972 @@ func treeview_on_selected(int $t, scalar $cb) void {
             $cb->($tbl, libui::treeview_selected_id($tbl), $row);
         }
     });
+}
+
+# ============================================================================
+# OS Shell Helpers (clipboard, theme, notifications, URL/file, dialogs, tray, drop)
+# ============================================================================
+
+func clipboard_get_text() str {
+    my str $res = "";
+    __C__ {
+#ifdef __APPLE__
+        typedef id (*msg_id_0)(id, SEL);
+        typedef id (*msg_id_cstr)(id, SEL, const char *);
+        typedef id (*msg_id_id)(id, SEL, id);
+        typedef const char *(*msg_cstr_0)(id, SEL);
+        Class clsPB = objc_getClass("NSPasteboard");
+        Class clsStr = objc_getClass("NSString");
+        id pb = clsPB ? ((msg_id_0)objc_msgSend)((id)clsPB, sel_registerName("generalPasteboard")) : NULL;
+        if (pb && clsStr) {
+            id t = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "public.utf8-plain-text");
+            id s = ((msg_id_id)objc_msgSend)(pb, sel_registerName("stringForType:"), t);
+            if (s) {
+                const char *cs = ((msg_cstr_0)objc_msgSend)(s, sel_registerName("UTF8String"));
+                if (cs) {
+                    strada_decref(res);
+                    res = strada_new_str(cs);
+                }
+            }
+        }
+#elif defined(SUI_HAS_GTK3)
+        GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+        if (cb) {
+            gchar *txt = gtk_clipboard_wait_for_text(cb);
+            if (txt) {
+                strada_decref(res);
+                res = strada_new_str(txt);
+                g_free(txt);
+            }
+        }
+#elif defined(_WIN32)
+        if (OpenClipboard(NULL)) {
+            HANDLE h = GetClipboardData(CF_TEXT);
+            if (h) {
+                const char *p = (const char *)GlobalLock(h);
+                if (p) { strada_decref(res); res = strada_new_str(p); }
+                GlobalUnlock(h);
+            }
+            CloseClipboard();
+        }
+#endif
+    }
+    return $res;
+}
+
+func clipboard_set_text(str $text) int {
+    my int $ok = 0;
+    __C__ {
+        char *s = strada_to_str(text);
+#ifdef __APPLE__
+        typedef id (*msg_id_0)(id, SEL);
+        typedef id (*msg_id_cstr)(id, SEL, const char *);
+        typedef BOOL (*msg_bool_id_id)(id, SEL, id, id);
+        Class clsPB = objc_getClass("NSPasteboard");
+        Class clsStr = objc_getClass("NSString");
+        id pb = clsPB ? ((msg_id_0)objc_msgSend)((id)clsPB, sel_registerName("generalPasteboard")) : NULL;
+        if (pb && clsStr) {
+            ((msg_id_0)objc_msgSend)(pb, sel_registerName("clearContents"));
+            id ns = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), s ? s : "");
+            id t = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "public.utf8-plain-text");
+            if (((msg_bool_id_id)objc_msgSend)(pb, sel_registerName("setString:forType:"), ns, t)) {
+                ok = strada_new_int(1);
+            }
+        }
+#elif defined(SUI_HAS_GTK3)
+        GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+        if (cb) {
+            gtk_clipboard_set_text(cb, s ? s : "", -1);
+            gtk_clipboard_store(cb);
+            ok = strada_new_int(1);
+        }
+#elif defined(_WIN32)
+        if (OpenClipboard(NULL)) {
+            EmptyClipboard();
+            size_t len = strlen(s ? s : "") + 1;
+            HGLOBAL hg = GlobalAlloc(GMEM_MOVEABLE, len);
+            if (hg) {
+                memcpy(GlobalLock(hg), s ? s : "", len);
+                GlobalUnlock(hg);
+                SetClipboardData(CF_TEXT, hg);
+                ok = strada_new_int(1);
+            }
+            CloseClipboard();
+        }
+#endif
+        free(s);
+    }
+    return $ok;
+}
+
+func is_dark_mode() int {
+    my int $dark = 0;
+    __C__ {
+#ifdef __APPLE__
+        typedef id (*msg_id_0)(id, SEL);
+        typedef id (*msg_id_cstr)(id, SEL, const char *);
+        typedef id (*msg_id_id)(id, SEL, id);
+        typedef BOOL (*msg_bool_id)(id, SEL, id);
+        Class clsUD = objc_getClass("NSUserDefaults");
+        Class clsStr = objc_getClass("NSString");
+        if (clsUD && clsStr) {
+            id ud = ((msg_id_0)objc_msgSend)((id)clsUD, sel_registerName("standardUserDefaults"));
+            id k = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "AppleInterfaceStyle");
+            id v = ud ? ((msg_id_id)objc_msgSend)(ud, sel_registerName("stringForKey:"), k) : NULL;
+            id dk = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "Dark");
+            if (v && ((msg_bool_id)objc_msgSend)(v, sel_registerName("isEqualToString:"), dk)) {
+                dark = strada_new_int(1);
+            }
+        }
+#elif defined(_WIN32)
+        DWORD val = 1, sz = sizeof(val);
+        if (RegGetValueA(HKEY_CURRENT_USER,
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                "AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &val, &sz) == ERROR_SUCCESS && val == 0) {
+            dark = strada_new_int(1);
+        }
+#elif !defined(_WIN32)
+        FILE *fp = popen("gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null", "r");
+        if (fp) {
+            char buf[256] = {0};
+            if (fgets(buf, sizeof(buf) - 1, fp) && strstr(buf, "dark")) dark = strada_new_int(1);
+            pclose(fp);
+        }
+#endif
+    }
+    return $dark;
+}
+
+func notify(str $title, str $body) int {
+    my int $ok = 0;
+    __C__ {
+        char *t = strada_to_str(title);
+        char *b = strada_to_str(body);
+#ifdef __APPLE__
+        size_t cap = strlen(t ? t : "") * 2 + strlen(b ? b : "") * 2 + 128;
+        char *sc = (char *)malloc(cap);
+        if (sc) {
+            char *p = sc;
+            p += sprintf(p, "display notification \"");
+            for (const char *s = b ? b : ""; *s; s++) {
+                if (*s == '"' || *s == '\\') *p++ = '\\';
+                *p++ = *s;
+            }
+            p += sprintf(p, "\" with title \"");
+            for (const char *s = t ? t : ""; *s; s++) {
+                if (*s == '"' || *s == '\\') *p++ = '\\';
+                *p++ = *s;
+            }
+            strcpy(p, "\"");
+            pid_t pid = fork();
+            if (pid == 0) {
+                char *args[] = { (char *)"osascript", (char *)"-e", sc, NULL };
+                execvp("osascript", args);
+                _exit(127);
+            }
+            if (pid > 0) {
+                int st = 0;
+                waitpid(pid, &st, WNOHANG);
+                ok = strada_new_int(1);
+            }
+            free(sc);
+        }
+#elif !defined(_WIN32)
+        pid_t pid = fork();
+        if (pid == 0) {
+            char *args[] = { (char *)"notify-send", t ? t : (char *)"", b ? b : (char *)"", NULL };
+            execvp("notify-send", args);
+            _exit(127);
+        }
+        if (pid > 0) {
+            int st = 0;
+            waitpid(pid, &st, WNOHANG);
+            ok = strada_new_int(1);
+        }
+#endif
+        free(t); free(b);
+    }
+    return $ok;
+}
+
+func open_url(str $url) int {
+    my int $ok = 0;
+    __C__ {
+        char *u = strada_to_str(url);
+        if (u && u[0]) {
+#ifdef __APPLE__
+            typedef id (*msg_id_0)(id, SEL);
+            typedef id (*msg_id_cstr)(id, SEL, const char *);
+            typedef id (*msg_id_id)(id, SEL, id);
+            typedef BOOL (*msg_bool_id)(id, SEL, id);
+            Class clsWS = objc_getClass("NSWorkspace");
+            Class clsURL = objc_getClass("NSURL");
+            Class clsStr = objc_getClass("NSString");
+            id ws = ((msg_id_0)objc_msgSend)((id)clsWS, sel_registerName("sharedWorkspace"));
+            id ns = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), u);
+            id nu = ((msg_id_id)objc_msgSend)((id)clsURL, sel_registerName("URLWithString:"), ns);
+            if (ws && nu && ((msg_bool_id)objc_msgSend)(ws, sel_registerName("openURL:"), nu)) ok = strada_new_int(1);
+#elif defined(_WIN32)
+            if ((INT_PTR)ShellExecuteA(NULL, "open", u, NULL, NULL, SW_SHOWNORMAL) > 32) ok = strada_new_int(1);
+#else
+            pid_t pid = fork();
+            if (pid == 0) {
+                char *args[] = { (char *)"xdg-open", u, NULL };
+                execvp("xdg-open", args);
+                _exit(127);
+            }
+            if (pid > 0) { int st = 0; waitpid(pid, &st, WNOHANG); ok = strada_new_int(1); }
+#endif
+        }
+        free(u);
+    }
+    return $ok;
+}
+
+func reveal_in_file_manager(str $path) int {
+    my int $ok = 0;
+    __C__ {
+        char *p = strada_to_str(path);
+        if (p && p[0]) {
+#ifdef __APPLE__
+            typedef id (*msg_id_0)(id, SEL);
+            typedef id (*msg_id_cstr)(id, SEL, const char *);
+            typedef id (*msg_id_id)(id, SEL, id);
+            typedef void (*msg_void_id)(id, SEL, id);
+            Class clsWS = objc_getClass("NSWorkspace");
+            Class clsURL = objc_getClass("NSURL");
+            Class clsArr = objc_getClass("NSArray");
+            Class clsStr = objc_getClass("NSString");
+            id ws = ((msg_id_0)objc_msgSend)((id)clsWS, sel_registerName("sharedWorkspace"));
+            id ns = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), p);
+            id nu = ((msg_id_id)objc_msgSend)((id)clsURL, sel_registerName("fileURLWithPath:"), ns);
+            id arr = nu ? ((msg_id_id)objc_msgSend)((id)clsArr, sel_registerName("arrayWithObject:"), nu) : NULL;
+            if (ws && arr) {
+                ((msg_void_id)objc_msgSend)(ws, sel_registerName("activateFileViewerSelectingURLs:"), arr);
+                ok = strada_new_int(1);
+            }
+#elif defined(_WIN32)
+            char arg[4200];
+            snprintf(arg, sizeof(arg), "/select,\"%s\"", p);
+            if ((INT_PTR)ShellExecuteA(NULL, "open", "explorer.exe", arg, NULL, SW_SHOWNORMAL) > 32) ok = strada_new_int(1);
+#else
+            pid_t pid = fork();
+            if (pid == 0) {
+                char *args[] = { (char *)"xdg-open", p, NULL };
+                execvp("xdg-open", args);
+                _exit(127);
+            }
+            if (pid > 0) { int st = 0; waitpid(pid, &st, WNOHANG); ok = strada_new_int(1); }
+#endif
+        }
+        free(p);
+    }
+    return $ok;
+}
+
+func open_folder_dialog(int $parent, str $title) str {
+    my scalar $r = libui::open_folder($parent);
+    return defined($r) ? ("" . $r) : "";
+}
+
+func open_file_filtered(int $parent, str $title, str $filters, int $allow_multiple) str {
+    my str $res = "";
+    __C__ {
+        (void)parent;
+        char *t = strada_to_str(title);
+        char *f = strada_to_str(filters);
+        int multi = (int)strada_to_int(allow_multiple);
+#ifdef __APPLE__
+        typedef id (*msg_id_0)(id, SEL);
+        typedef id (*msg_id_cstr)(id, SEL, const char *);
+        typedef id (*msg_id_ul)(id, SEL, unsigned long);
+        typedef unsigned long (*msg_ul_0)(id, SEL);
+        typedef long (*msg_long_0)(id, SEL);
+        typedef void (*msg_void_id)(id, SEL, id);
+        typedef void (*msg_void_bool)(id, SEL, BOOL);
+        typedef const char *(*msg_cstr_0)(id, SEL);
+        Class clsOP = objc_getClass("NSOpenPanel");
+        Class clsStr = objc_getClass("NSString");
+        id panel = clsOP ? ((msg_id_0)objc_msgSend)((id)clsOP, sel_registerName("openPanel")) : NULL;
+        if (panel) {
+            if (t && t[0]) {
+                id nsT = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), t);
+                ((msg_void_id)objc_msgSend)(panel, sel_registerName("setTitle:"), nsT);
+            }
+            ((msg_void_bool)objc_msgSend)(panel, sel_registerName("setCanChooseFiles:"), (BOOL)1);
+            ((msg_void_bool)objc_msgSend)(panel, sel_registerName("setCanChooseDirectories:"), (BOOL)0);
+            ((msg_void_bool)objc_msgSend)(panel, sel_registerName("setAllowsMultipleSelection:"), (BOOL)(multi ? 1 : 0));
+            sui_apply_ns_file_types(panel, f);
+            if (((msg_long_0)objc_msgSend)(panel, sel_registerName("runModal")) == 1L) {
+                id urls = ((msg_id_0)objc_msgSend)(panel, sel_registerName("URLs"));
+                unsigned long cnt = urls ? ((msg_ul_0)objc_msgSend)(urls, sel_registerName("count")) : 0;
+                size_t cap = 4096, len = 0;
+                char *buf = (char *)malloc(cap);
+                if (buf) {
+                    buf[0] = '\0';
+                    for (unsigned long i = 0; i < cnt; i++) {
+                        id u = ((msg_id_ul)objc_msgSend)(urls, sel_registerName("objectAtIndex:"), i);
+                        id p = u ? ((msg_id_0)objc_msgSend)(u, sel_registerName("path")) : NULL;
+                        const char *cs = p ? ((msg_cstr_0)objc_msgSend)(p, sel_registerName("UTF8String")) : NULL;
+                        if (!cs) continue;
+                        size_t sl = strlen(cs);
+                        if (len + sl + 2 > cap) {
+                            cap = (len + sl + 2) * 2;
+                            char *nb = (char *)realloc(buf, cap);
+                            if (!nb) break;
+                            buf = nb;
+                        }
+                        if (len > 0) buf[len++] = '\n';
+                        memcpy(buf + len, cs, sl);
+                        len += sl;
+                        buf[len] = '\0';
+                    }
+                    strada_decref(res);
+                    res = strada_new_str(buf);
+                    free(buf);
+                }
+            }
+        }
+#else
+        (void)multi; (void)t; (void)f;
+        char *p = uiOpenFile((uiWindow *)(intptr_t)strada_to_int(parent));
+        if (p) { strada_decref(res); res = strada_new_str(p); uiFreeText(p); }
+#endif
+        free(t); free(f);
+    }
+    return $res;
+}
+
+func save_file_filtered(int $parent, str $title, str $default_name, str $filters) str {
+    my str $res = "";
+    __C__ {
+        (void)parent;
+        char *t = strada_to_str(title);
+        char *d = strada_to_str(default_name);
+        char *f = strada_to_str(filters);
+#ifdef __APPLE__
+        typedef id (*msg_id_0)(id, SEL);
+        typedef id (*msg_id_cstr)(id, SEL, const char *);
+        typedef long (*msg_long_0)(id, SEL);
+        typedef void (*msg_void_id)(id, SEL, id);
+        typedef const char *(*msg_cstr_0)(id, SEL);
+        Class clsSP = objc_getClass("NSSavePanel");
+        Class clsStr = objc_getClass("NSString");
+        id panel = clsSP ? ((msg_id_0)objc_msgSend)((id)clsSP, sel_registerName("savePanel")) : NULL;
+        if (panel) {
+            if (t && t[0]) {
+                id nsT = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), t);
+                ((msg_void_id)objc_msgSend)(panel, sel_registerName("setTitle:"), nsT);
+            }
+            if (d && d[0]) {
+                id nsD = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), d);
+                ((msg_void_id)objc_msgSend)(panel, sel_registerName("setNameFieldStringValue:"), nsD);
+            }
+            sui_apply_ns_file_types(panel, f);
+            if (((msg_long_0)objc_msgSend)(panel, sel_registerName("runModal")) == 1L) {
+                id u = ((msg_id_0)objc_msgSend)(panel, sel_registerName("URL"));
+                id p = u ? ((msg_id_0)objc_msgSend)(u, sel_registerName("path")) : NULL;
+                const char *cs = p ? ((msg_cstr_0)objc_msgSend)(p, sel_registerName("UTF8String")) : NULL;
+                if (cs) { strada_decref(res); res = strada_new_str(cs); }
+            }
+        }
+#else
+        (void)t; (void)d; (void)f;
+        char *p = uiSaveFile((uiWindow *)(intptr_t)strada_to_int(parent));
+        if (p) { strada_decref(res); res = strada_new_str(p); uiFreeText(p); }
+#endif
+        free(t); free(d); free(f);
+    }
+    return $res;
+}
+
+func tray_create(str $title, str $tooltip, scalar $cb) int {
+    my int $ret = 0;
+    __C__ {
+        char *t = strada_to_str(title);
+        char *tt = strada_to_str(tooltip);
+#ifdef __APPLE__
+        typedef id (*msg_id_0)(id, SEL);
+        typedef id (*msg_id_dbl)(id, SEL, double);
+        typedef id (*msg_id_cstr)(id, SEL, const char *);
+        typedef void (*msg_void_id)(id, SEL, id);
+        typedef void (*msg_void_sel)(id, SEL, SEL);
+        Class clsSB = objc_getClass("NSStatusBar");
+        Class clsStr = objc_getClass("NSString");
+        Class clsTgt = sui_ensure_tray_target_cls();
+        id bar = clsSB ? ((msg_id_0)objc_msgSend)((id)clsSB, sel_registerName("systemStatusBar")) : NULL;
+        id item = bar ? ((msg_id_dbl)objc_msgSend)(bar, sel_registerName("statusItemWithLength:"), -1.0) : NULL;
+        if (item && clsTgt) {
+            ((msg_id_0)objc_msgSend)(item, sel_registerName("retain"));
+            id tgt = ((msg_id_0)objc_msgSend)(((msg_id_0)objc_msgSend)((id)clsTgt, sel_registerName("alloc")), sel_registerName("init"));
+            id btn = ((msg_id_0)objc_msgSend)(item, sel_registerName("button"));
+            if (btn) {
+                id nsT = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), t ? t : "");
+                ((msg_void_id)objc_msgSend)(btn, sel_registerName("setTitle:"), nsT);
+                if (tt && tt[0]) {
+                    id nsTT = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), tt);
+                    ((msg_void_id)objc_msgSend)(btn, sel_registerName("setToolTip:"), nsTT);
+                }
+                ((msg_void_id)objc_msgSend)(btn, sel_registerName("setTarget:"), tgt);
+                ((msg_void_sel)objc_msgSend)(btn, sel_registerName("setAction:"), sel_registerName("handleTray:"));
+            }
+            StradaUITrayNode *tn = (StradaUITrayNode *)calloc(1, sizeof(StradaUITrayNode));
+            if (tn) {
+                tn->tray_id = sui_next_tray_id++;
+                tn->item = (void *)item;
+                tn->target = (void *)tgt;
+                if (!sui_is_undef(cb)) { strada_incref(cb); tn->cb = cb; }
+                tn->next = sui_tray_head;
+                sui_tray_head = tn;
+                ret = strada_new_int(tn->tray_id);
+            }
+        }
+#else
+        (void)t; (void)tt; (void)cb;
+#endif
+        free(t); free(tt);
+    }
+    return $ret;
+}
+
+func tray_set_title(int $tray_id, str $title) int {
+    my int $ok = 0;
+    __C__ {
+        int tid = (int)strada_to_int(tray_id);
+        char *t = strada_to_str(title);
+#ifdef __APPLE__
+        StradaUITrayNode *tn = sui_tray_head;
+        while (tn) {
+            if (tn->tray_id == tid && tn->item) {
+                id btn = ((id (*)(id, SEL))objc_msgSend)((id)tn->item, sel_registerName("button"));
+                if (btn) {
+                    Class clsStr = objc_getClass("NSString");
+                    id nsT = ((id (*)(id, SEL, const char *))objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), t ? t : "");
+                    ((void (*)(id, SEL, id))objc_msgSend)(btn, sel_registerName("setTitle:"), nsT);
+                }
+                ok = strada_new_int(1);
+                break;
+            }
+            tn = tn->next;
+        }
+#else
+        (void)tid; (void)t;
+#endif
+        free(t);
+    }
+    return $ok;
+}
+
+func tray_destroy(int $tray_id) int {
+    my int $ok = 0;
+    __C__ {
+        int tid = (int)strada_to_int(tray_id);
+        StradaUITrayNode **pp = &sui_tray_head;
+        while (*pp) {
+            StradaUITrayNode *cur = *pp;
+            if (cur->tray_id == tid) {
+                *pp = cur->next;
+#ifdef __APPLE__
+                if (cur->item) {
+                    Class clsSB = objc_getClass("NSStatusBar");
+                    id bar = ((id (*)(id, SEL))objc_msgSend)((id)clsSB, sel_registerName("systemStatusBar"));
+                    if (bar) ((void (*)(id, SEL, id))objc_msgSend)(bar, sel_registerName("removeStatusItem:"), (id)cur->item);
+                    ((void (*)(id, SEL))objc_msgSend)((id)cur->item, sel_registerName("release"));
+                }
+                if (cur->target) {
+                    ((void (*)(id, SEL))objc_msgSend)((id)cur->target, sel_registerName("release"));
+                }
+#endif
+                if (cur->cb) strada_decref(cur->cb);
+                free(cur);
+                ok = strada_new_int(1);
+                break;
+            }
+            pp = &cur->next;
+        }
+    }
+    return $ok;
+}
+
+func window_on_file_drop(int $w, scalar $cb) int {
+    my int $ok = 0;
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win) {
+#ifdef __APPLE__
+            id nsw = (id)(uintptr_t)uiControlHandle(uiControl(win));
+            id cv = nsw ? ((id (*)(id, SEL))objc_msgSend)(nsw, sel_registerName("contentView")) : NULL;
+            if (cv) {
+                StradaUIDropNode *dn = sui_drop_head;
+                while (dn) { if (dn->native_win == (void *)nsw) break; dn = dn->next; }
+                if (sui_is_undef(cb)) {
+                    if (dn && dn->cb) { strada_decref(dn->cb); dn->cb = NULL; }
+                    ((void (*)(id, SEL))objc_msgSend)(cv, sel_registerName("unregisterDraggedTypes"));
+                    ok = strada_new_int(1);
+                } else {
+                    if (!dn) {
+                        dn = (StradaUIDropNode *)calloc(1, sizeof(StradaUIDropNode));
+                        dn->native_win = (void *)nsw;
+                        dn->next = sui_drop_head;
+                        sui_drop_head = dn;
+                    }
+                    if (dn->cb) strada_decref(dn->cb);
+                    strada_incref(cb);
+                    dn->cb = cb;
+                    Class orig = object_getClass(cv);
+                    const char *oname = class_getName(orig);
+                    if (strncmp(oname, "StradaUIDropHost_", 17) != 0) {
+                        char sname[128];
+                        snprintf(sname, sizeof(sname), "StradaUIDropHost_%s", oname);
+                        Class sub = objc_getClass(sname);
+                        if (!sub) {
+                            sub = objc_allocateClassPair(orig, sname, 0);
+                            if (sub) {
+                                class_addMethod(sub, sel_registerName("draggingEntered:"), (IMP)sui_drop_entered_imp, "Q@:@");
+                                class_addMethod(sub, sel_registerName("draggingUpdated:"), (IMP)sui_drop_entered_imp, "Q@:@");
+                                class_addMethod(sub, sel_registerName("performDragOperation:"), (IMP)sui_drop_perform_imp, "c@:@");
+                                objc_registerClassPair(sub);
+                            }
+                        }
+                        if (sub) object_setClass(cv, sub);
+                    }
+                    Class clsArr = objc_getClass("NSArray");
+                    Class clsStr = objc_getClass("NSString");
+                    id ft = ((id (*)(id, SEL, const char *))objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "public.file-url");
+                    id types = ((id (*)(id, SEL, id))objc_msgSend)((id)clsArr, sel_registerName("arrayWithObject:"), ft);
+                    ((void (*)(id, SEL, id))objc_msgSend)(cv, sel_registerName("registerForDraggedTypes:"), types);
+                    ok = strada_new_int(1);
+                }
+            }
+#else
+            (void)cb;
+#endif
+        }
+    }
+    return $ok;
+}
+
+# ============================================================================
+# Scroll Container, Live RGBA Image, Table Sort/Width, Multiline Sel, Modal, Shortcuts
+# ============================================================================
+
+func new_scroll_area(int $child) int {
+    my int $ret = 0;
+    __C__ {
+        uiControl *ch = (uiControl *)(intptr_t)strada_to_int(child);
+        uiBox *outer = uiNewVerticalBox();
+        if (outer) {
+#ifdef __APPLE__
+            id hostView = sui_resolve_nsview(uiControl(outer));
+            id childView = ch ? sui_resolve_nsview(ch) : NULL;
+            Class clsSV = objc_getClass("NSScrollView");
+            if (hostView && clsSV) {
+                typedef id (*msg_id_0)(id, SEL);
+                typedef id (*msg_id_rect)(id, SEL, SuiRect);
+                typedef id (*msg_id_id)(id, SEL, id);
+                typedef void (*msg_void_id)(id, SEL, id);
+                typedef void (*msg_void_bool)(id, SEL, BOOL);
+                SuiRect frame = { { 0.0, 0.0 }, { 320.0, 200.0 } };
+                id sv = ((msg_id_rect)objc_msgSend)(((msg_id_0)objc_msgSend)((id)clsSV, sel_registerName("alloc")), sel_registerName("initWithFrame:"), frame);
+                if (sv) {
+                    ((msg_void_bool)objc_msgSend)(sv, sel_registerName("setHasVerticalScroller:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(sv, sel_registerName("setHasHorizontalScroller:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(sv, sel_registerName("setAutohidesScrollers:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(sv, sel_registerName("setTranslatesAutoresizingMaskIntoConstraints:"), (BOOL)0);
+                    if (childView) {
+                        ((msg_void_id)objc_msgSend)(sv, sel_registerName("setDocumentView:"), childView);
+                        StradaUIScrollNode *sn = (StradaUIScrollNode *)calloc(1, sizeof(StradaUIScrollNode));
+                        if (sn) {
+                            sn->outer = uiControl(outer);
+                            sn->child = ch;
+                            sn->next = sui_scroll_head;
+                            sui_scroll_head = sn;
+                        }
+                    }
+                    ((msg_void_id)objc_msgSend)(hostView, sel_registerName("addSubview:"), sv);
+                    id cLead = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(sv, sel_registerName("leadingAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("leadingAnchor")));
+                    id cTrail = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(sv, sel_registerName("trailingAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("trailingAnchor")));
+                    id cTop = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(sv, sel_registerName("topAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("topAnchor")));
+                    id cBot = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(sv, sel_registerName("bottomAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("bottomAnchor")));
+                    ((msg_void_bool)objc_msgSend)(cLead, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cTrail, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cTop, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cBot, sel_registerName("setActive:"), (BOOL)1);
+                }
+            }
+#else
+            if (ch) uiBoxAppend(outer, ch, 1);
+#endif
+            ret = strada_new_int((int64_t)(intptr_t)outer);
+        }
+    }
+    return $ret;
+}
+
+func new_rgba_image(int $width, int $height) int {
+    my int $ret = 0;
+    __C__ {
+        int ww = (int)strada_to_int(width);
+        int hh = (int)strada_to_int(height);
+        if (ww <= 0) ww = 160;
+        if (hh <= 0) hh = 120;
+        uiBox *outer = uiNewVerticalBox();
+        if (outer) {
+            StradaUIRgbaImgNode *node = (StradaUIRgbaImgNode *)calloc(1, sizeof(StradaUIRgbaImgNode));
+            if (node) {
+                node->ctrl = uiControl(outer);
+                node->width = ww;
+                node->height = hh;
+                node->next = sui_rgba_head;
+                sui_rgba_head = node;
+            }
+#ifdef __APPLE__
+            id hostView = sui_resolve_nsview(uiControl(outer));
+            Class clsIV = objc_getClass("NSImageView");
+            if (hostView && clsIV) {
+                typedef id (*msg_id_0)(id, SEL);
+                typedef id (*msg_id_rect)(id, SEL, SuiRect);
+                typedef id (*msg_id_id)(id, SEL, id);
+                typedef id (*msg_id_dbl)(id, SEL, double);
+                typedef void (*msg_void_id)(id, SEL, id);
+                typedef void (*msg_void_bool)(id, SEL, BOOL);
+                typedef void (*msg_void_long)(id, SEL, long);
+                SuiRect frame = { { 0.0, 0.0 }, { (double)ww, (double)hh } };
+                id iv = ((msg_id_rect)objc_msgSend)(((msg_id_0)objc_msgSend)((id)clsIV, sel_registerName("alloc")), sel_registerName("initWithFrame:"), frame);
+                if (iv) {
+                    ((msg_void_long)objc_msgSend)(iv, sel_registerName("setImageScaling:"), 3L);
+                    ((msg_void_bool)objc_msgSend)(iv, sel_registerName("setTranslatesAutoresizingMaskIntoConstraints:"), (BOOL)0);
+                    ((msg_void_id)objc_msgSend)(hostView, sel_registerName("addSubview:"), iv);
+                    id cLead = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(iv, sel_registerName("leadingAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("leadingAnchor")));
+                    id cTrail = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(iv, sel_registerName("trailingAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("trailingAnchor")));
+                    id cTop = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(iv, sel_registerName("topAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("topAnchor")));
+                    id cBot = ((msg_id_id)objc_msgSend)(((msg_id_0)objc_msgSend)(iv, sel_registerName("bottomAnchor")), sel_registerName("constraintEqualToAnchor:"), ((msg_id_0)objc_msgSend)(hostView, sel_registerName("bottomAnchor")));
+                    id cW = ((msg_id_dbl)objc_msgSend)(((msg_id_0)objc_msgSend)(iv, sel_registerName("widthAnchor")), sel_registerName("constraintGreaterThanOrEqualToConstant:"), (double)ww);
+                    id cH = ((msg_id_dbl)objc_msgSend)(((msg_id_0)objc_msgSend)(iv, sel_registerName("heightAnchor")), sel_registerName("constraintGreaterThanOrEqualToConstant:"), (double)hh);
+                    ((msg_void_bool)objc_msgSend)(cLead, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cTrail, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cTop, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cBot, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cW, sel_registerName("setActive:"), (BOOL)1);
+                    ((msg_void_bool)objc_msgSend)(cH, sel_registerName("setActive:"), (BOOL)1);
+                    if (node) node->view = (void *)iv;
+                }
+            }
+#elif defined(SUI_HAS_GTK3)
+            GtkWidget *host = GTK_WIDGET((uintptr_t)uiControlHandle(uiControl(outer)));
+            if (host) {
+                GtkWidget *img = gtk_image_new();
+                gtk_widget_set_size_request(img, ww, hh);
+                gtk_box_pack_start(GTK_BOX(host), img, TRUE, TRUE, 0);
+                gtk_widget_show(img);
+                if (node) node->view = (void *)img;
+            }
+#endif
+            ret = strada_new_int((int64_t)(intptr_t)outer);
+        }
+    }
+    return $ret;
+}
+
+func rgba_image_update_ptr(int $img, int $rgba_ptr, int $width, int $height) int {
+    my int $ok = 0;
+    __C__ {
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(img);
+        const unsigned char *px = (const unsigned char *)(intptr_t)strada_to_int(rgba_ptr);
+        int ww = (int)strada_to_int(width);
+        int hh = (int)strada_to_int(height);
+        StradaUIRgbaImgNode *node = sui_rgba_find(c);
+        if (node && px && ww > 0 && hh > 0) {
+#ifdef __APPLE__
+            if (node->view) {
+                typedef struct { double width; double height; } SuiImgSize;
+                typedef id (*msg_id_0)(id, SEL);
+                typedef id (*msg_id_rep)(id, SEL, unsigned char **, long, long, long, long, BOOL, BOOL, id, long, long);
+                typedef id (*msg_id_sz)(id, SEL, SuiImgSize);
+                typedef void (*msg_void_id)(id, SEL, id);
+                typedef id (*msg_id_cstr)(id, SEL, const char *);
+                Class clsRep = objc_getClass("NSBitmapImageRep");
+                Class clsImg = objc_getClass("NSImage");
+                Class clsStr = objc_getClass("NSString");
+                id csName = ((msg_id_cstr)objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), "NSCalibratedRGBColorSpace");
+                id rep = ((msg_id_rep)objc_msgSend)(
+                    ((msg_id_0)objc_msgSend)((id)clsRep, sel_registerName("alloc")),
+                    sel_registerName("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:"),
+                    NULL, (long)ww, (long)hh, 8L, 4L, (BOOL)1, (BOOL)0, csName, (long)(ww * 4), 32L);
+                if (rep) {
+                    unsigned char *dst = ((unsigned char *(*)(id, SEL))objc_msgSend)(rep, sel_registerName("bitmapData"));
+                    if (dst) {
+                        memcpy(dst, px, (size_t)ww * (size_t)hh * 4);
+                        SuiImgSize sz = { (double)ww, (double)hh };
+                        id nsi = ((msg_id_sz)objc_msgSend)(((msg_id_0)objc_msgSend)((id)clsImg, sel_registerName("alloc")), sel_registerName("initWithSize:"), sz);
+                        if (nsi) {
+                            ((msg_void_id)objc_msgSend)(nsi, sel_registerName("addRepresentation:"), rep);
+                            ((msg_void_id)objc_msgSend)((id)node->view, sel_registerName("setImage:"), nsi);
+                            ((void (*)(id, SEL))objc_msgSend)(nsi, sel_registerName("release"));
+                            node->width = ww;
+                            node->height = hh;
+                            ok = strada_new_int(1);
+                        }
+                    }
+                    ((void (*)(id, SEL))objc_msgSend)(rep, sel_registerName("release"));
+                }
+            }
+#elif defined(SUI_HAS_GTK3)
+            if (node->view) {
+                GdkPixbuf *pb = gdk_pixbuf_new_from_data(px, GDK_COLORSPACE_RGB, TRUE, 8, ww, hh, ww * 4, NULL, NULL);
+                if (pb) {
+                    gtk_image_set_from_pixbuf(GTK_IMAGE(node->view), pb);
+                    g_object_unref(pb);
+                    node->width = ww;
+                    node->height = hh;
+                    ok = strada_new_int(1);
+                }
+            }
+#endif
+        }
+    }
+    return $ok;
+}
+
+func rgba_image_fill(int $img, int $r, int $g, int $b, int $a) int {
+    my int $ok = 0;
+    __C__ {
+        uiControl *c = (uiControl *)(intptr_t)strada_to_int(img);
+        StradaUIRgbaImgNode *node = sui_rgba_find(c);
+        if (node && node->width > 0 && node->height > 0) {
+            size_t npx = (size_t)node->width * (size_t)node->height;
+            unsigned char *buf = (unsigned char *)malloc(npx * 4);
+            if (buf) {
+                unsigned char rr = (unsigned char)(strada_to_int(r) & 255);
+                unsigned char gg = (unsigned char)(strada_to_int(g) & 255);
+                unsigned char bb = (unsigned char)(strada_to_int(b) & 255);
+                unsigned char aa = (unsigned char)(strada_to_int(a) & 255);
+                for (size_t i = 0; i < npx; i++) {
+                    buf[i * 4 + 0] = rr;
+                    buf[i * 4 + 1] = gg;
+                    buf[i * 4 + 2] = bb;
+                    buf[i * 4 + 3] = aa;
+                }
+                StradaValue *sv_p = strada_new_int((int64_t)(intptr_t)buf);
+                StradaValue *sv_w = strada_new_int(node->width);
+                StradaValue *sv_h = strada_new_int(node->height);
+                StradaValue *res = libui_rgba_image_update_ptr(img, sv_p, sv_w, sv_h);
+                strada_decref(sv_p); strada_decref(sv_w); strada_decref(sv_h);
+                free(buf);
+                ok = res;
+            }
+        }
+    }
+    return $ok;
+}
+
+func rgba_image_update(int $img, str $rgba_bytes, int $width, int $height) int {
+    my int $ok = 0;
+    __C__ {
+        int ww = (int)strada_to_int(width);
+        int hh = (int)strada_to_int(height);
+        if (ww > 0 && hh > 0 && rgba_bytes && !STRADA_IS_TAGGED_INT(rgba_bytes) && rgba_bytes->value.pv) {
+            StradaValue *sv_p = strada_new_int((int64_t)(intptr_t)rgba_bytes->value.pv);
+            ok = libui_rgba_image_update_ptr(img, sv_p, width, height);
+            strada_decref(sv_p);
+        }
+    }
+    return $ok;
+}
+
+func table_sort_by_column(int $t, int $col, int $ascending) void {
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        StradaUITableWrap *w = sui_table_find(tbl);
+        int c = (int)strada_to_int(col);
+        if (w && w->num_rows > 1 && c >= 0 && c < w->num_cols) {
+            StradaUITblSortItem *items = (StradaUITblSortItem *)calloc((size_t)w->num_rows, sizeof(StradaUITblSortItem));
+            if (items) {
+                for (int i = 0; i < w->num_rows; i++) {
+                    items[i].row = w->cells[i];
+                    items[i].node_id = w->node_ids ? w->node_ids[i] : NULL;
+                    items[i].orig_idx = i;
+                }
+                sui_sort_col_idx = c;
+                sui_sort_asc = strada_to_int(ascending) ? 1 : 0;
+                qsort(items, (size_t)w->num_rows, sizeof(StradaUITblSortItem), sui_tbl_sort_cmp);
+                int new_sel = -1;
+                for (int i = 0; i < w->num_rows; i++) {
+                    w->cells[i] = items[i].row;
+                    if (w->node_ids) w->node_ids[i] = items[i].node_id;
+                    if (w->selected_row == items[i].orig_idx) new_sel = i;
+                    uiTableModelRowChanged(w->model, i);
+                }
+                w->selected_row = new_sel;
+                free(items);
+            }
+        }
+    }
+}
+
+func table_set_column_width(int $t, int $col, int $width) void {
+    __C__ {
+        uiTable *tbl = (uiTable *)(intptr_t)strada_to_int(t);
+        if (tbl) {
+            uiTableColumnSetWidth(tbl, (int)strada_to_int(col), (int)strada_to_int(width));
+        }
+    }
+}
+
+func multiline_entry_get_selection(int $e) scalar {
+    my scalar $res = undef;
+    __C__ {
+        uiMultilineEntry *ml = (uiMultilineEntry *)(intptr_t)strada_to_int(e);
+        int64_t loc = 0, len = 0;
+        char *sel_txt = NULL;
+#ifdef __APPLE__
+        if (ml) {
+            id sv = (id)(uintptr_t)uiControlHandle(uiControl(ml));
+            id tv = NULL;
+            if (sv && ((BOOL (*)(id, SEL, SEL))objc_msgSend)(sv, sel_registerName("respondsToSelector:"), sel_registerName("documentView"))) {
+                tv = ((id (*)(id, SEL))objc_msgSend)(sv, sel_registerName("documentView"));
+            }
+            if (tv && ((BOOL (*)(id, SEL, SEL))objc_msgSend)(tv, sel_registerName("respondsToSelector:"), sel_registerName("selectedRange"))) {
+                typedef struct { unsigned long location; unsigned long length; } SuiRange;
+                SuiRange rng = ((SuiRange (*)(id, SEL))objc_msgSend)(tv, sel_registerName("selectedRange"));
+                loc = (int64_t)rng.location;
+                len = (int64_t)rng.length;
+                if (len > 0) {
+                    id ns = ((id (*)(id, SEL))objc_msgSend)(tv, sel_registerName("string"));
+                    if (ns) {
+                        id sub = ((id (*)(id, SEL, SuiRange))objc_msgSend)(ns, sel_registerName("substringWithRange:"), rng);
+                        if (sub) {
+                            const char *cs = ((const char *(*)(id, SEL))objc_msgSend)(sub, sel_registerName("UTF8String"));
+                            if (cs) sel_txt = strdup(cs);
+                        }
+                    }
+                }
+            }
+        }
+#else
+        (void)ml;
+#endif
+        StradaValue *hv = strada_new_hash();
+        strada_hash_set_take(hv->value.hv, "start", strada_new_int(loc));
+        strada_hash_set_take(hv->value.hv, "length", strada_new_int(len));
+        strada_hash_set_take(hv->value.hv, "text", strada_new_str(sel_txt ? sel_txt : ""));
+        free(sel_txt);
+        res = strada_ref_create_take(hv);
+    }
+    return $res;
+}
+
+func multiline_entry_insert(int $e, str $text) void {
+    __C__ {
+        uiMultilineEntry *ml = (uiMultilineEntry *)(intptr_t)strada_to_int(e);
+        char *s = strada_to_str(text);
+        if (ml && s) {
+#ifdef __APPLE__
+            id sv = (id)(uintptr_t)uiControlHandle(uiControl(ml));
+            id tv = NULL;
+            if (sv && ((BOOL (*)(id, SEL, SEL))objc_msgSend)(sv, sel_registerName("respondsToSelector:"), sel_registerName("documentView"))) {
+                tv = ((id (*)(id, SEL))objc_msgSend)(sv, sel_registerName("documentView"));
+            }
+            if (tv && ((BOOL (*)(id, SEL, SEL))objc_msgSend)(tv, sel_registerName("respondsToSelector:"), sel_registerName("insertText:"))) {
+                Class clsStr = objc_getClass("NSString");
+                id ns = ((id (*)(id, SEL, const char *))objc_msgSend)((id)clsStr, sel_registerName("stringWithUTF8String:"), s);
+                ((void (*)(id, SEL, id))objc_msgSend)(tv, sel_registerName("insertText:"), ns);
+            } else {
+                uiMultilineEntryAppend(ml, s);
+            }
+#else
+            uiMultilineEntryAppend(ml, s);
+#endif
+        }
+        free(s);
+    }
+}
+
+func window_show_modal(int $win, int $parent) void {
+    __C__ {
+        uiWindow *w = (uiWindow *)(intptr_t)strada_to_int(win);
+        (void)parent;
+        if (w) {
+            uiControlShow(uiControl(w));
+#ifdef __APPLE__
+            id nsw = (id)(uintptr_t)uiControlHandle(uiControl(w));
+            id app = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("NSApplication"), sel_registerName("sharedApplication"));
+            if (nsw && app) {
+                ((void (*)(id, SEL))objc_msgSend)(nsw, sel_registerName("center"));
+                ((long (*)(id, SEL, id))objc_msgSend)(app, sel_registerName("runModalForWindow:"), nsw);
+            }
+#elif defined(SUI_HAS_GTK3)
+            GtkWidget *gw = GTK_WIDGET((uintptr_t)uiControlHandle(uiControl(w)));
+            GtkWidget *gp = parent ? GTK_WIDGET((uintptr_t)uiControlHandle(uiControl((uiWindow *)(intptr_t)strada_to_int(parent)))) : NULL;
+            if (gw) {
+                gtk_window_set_modal(GTK_WINDOW(gw), TRUE);
+                if (gp) gtk_window_set_transient_for(GTK_WINDOW(gw), GTK_WINDOW(gp));
+            }
+#endif
+        }
+    }
+}
+
+func window_add_shortcut(int $w, str $shortcut, scalar $cb) int {
+    my int $ok = 0;
+    my str $raw = trim($shortcut);
+    if (length($raw) == 0) { return 0; }
+    my array @parts = split("\\+", $raw);
+    my int $n = size(@parts);
+    my int $mods = 0;
+    my str $key = "";
+    for (my int $i = 0; $i < $n; $i = $i + 1) {
+        my str $pl = lc(trim($parts[$i]));
+        if ($i == $n - 1) {
+            $key = $pl;
+        } elsif ($pl eq "cmd" || $pl eq "command" || $pl eq "super" || $pl eq "primary") {
+            $mods = $mods + 1;
+        } elsif ($pl eq "shift") {
+            $mods = $mods + 2;
+        } elsif ($pl eq "opt" || $pl eq "option" || $pl eq "alt") {
+            $mods = $mods + 4;
+        } elsif ($pl eq "ctrl" || $pl eq "control") {
+            $mods = $mods + 8;
+        }
+    }
+    if (length($key) == 0) { return 0; }
+    __C__ {
+        uiWindow *win = (uiWindow *)(intptr_t)strada_to_int(w);
+        if (win && !sui_is_undef(cb)) {
+            char *k = strada_to_str(key);
+            StradaUIShortcutNode *sn = (StradaUIShortcutNode *)calloc(1, sizeof(StradaUIShortcutNode));
+            if (sn) {
+                sn->win = win;
+                sn->native_win = (void *)(uintptr_t)uiControlHandle(uiControl(win));
+                sn->key = strdup(k ? k : "");
+                sn->mods = (unsigned int)strada_to_int(mods);
+                strada_incref(cb);
+                sn->cb = cb;
+                sn->next = sui_shortcut_head;
+                sui_shortcut_head = sn;
+#ifdef __APPLE__
+                if (!sui_key_monitor) {
+                    void *isa = dlsym(RTLD_DEFAULT, "_NSConcreteGlobalBlock");
+                    if (isa) {
+                        sui_key_blk.isa = isa;
+                        sui_key_blk.invoke = (void *)sui_key_block_invoke;
+                        Class clsEv = objc_getClass("NSEvent");
+                        if (clsEv) {
+                            typedef id (*msg_id_mask_blk)(id, SEL, unsigned long long, void *);
+                            sui_key_monitor = ((msg_id_mask_blk)objc_msgSend)(
+                                (id)clsEv,
+                                sel_registerName("addLocalMonitorForEventsMatchingMask:handler:"),
+                                (1ULL << 10),
+                                (void *)&sui_key_blk
+                            );
+                        }
+                    }
+                }
+#endif
+                ok = strada_new_int(1);
+            }
+            free(k);
+        }
+    }
+    return $ok;
 }

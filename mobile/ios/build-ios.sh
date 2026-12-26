@@ -118,6 +118,7 @@ xcrun --sdk iphonesimulator swiftc \
     "$SCRIPT_DIR/StradaMobileApp.swift" \
     "$BUILD_DIR/ios-sim/libstrada_app.a" \
     -framework SwiftUI -framework WebKit -framework UIKit \
+    -framework Security -framework LocalAuthentication -framework PhotosUI -framework UserNotifications \
     -o "$BUILD_DIR/ios-sim/StradaMobileApp"
 
 echo "✓ Built iOS device + simulator libraries, StradaApp.xcframework, and linked StradaMobileApp!"

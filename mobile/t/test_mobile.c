@@ -60,6 +60,19 @@ int main(void) {
        "RPC unknown method returned structured error");
     strada_mobile_free(err_unknown);
 
+    char *caps = strada_mobile_rpc("_device.capabilities", "[]");
+    ok(caps != NULL && strstr(caps, "\"ok\":1") != NULL &&
+       strstr(caps, "haptic") != NULL && strstr(caps, "secure_set") != NULL &&
+       strstr(caps, "biometric_auth") != NULL && strstr(caps, "pick_photo") != NULL,
+       "RPC _device.capabilities returned native device bridge list");
+    strada_mobile_free(caps);
+
+    char *jsb = strada_mobile_rpc("_device.js_bridge", "[]");
+    ok(jsb != NULL && strstr(jsb, "\"ok\":1") != NULL &&
+       strstr(jsb, "window.stradaDevice") != NULL && strstr(jsb, "__stradaDeviceResolve") != NULL,
+       "RPC _device.js_bridge returned JS bridge helper");
+    strada_mobile_free(jsb);
+
     printf("1..%d\n", passed + failed);
     if (failed > 0) {
         printf("FAILED: %d test(s)\n", failed);
