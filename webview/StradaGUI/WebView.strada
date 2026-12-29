@@ -50,7 +50,7 @@ hashes and arrays are shared. Store mutable state in a hash
 =cut
 
 package StradaGUI::WebView;
-version "1.0.0";
+version "1.0.1";
 
 __C__ {
 #include <stdlib.h>

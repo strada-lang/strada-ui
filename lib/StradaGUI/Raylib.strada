@@ -23,7 +23,7 @@ StradaGUI::Raylib - Native 2D/3D hardware-accelerated game engine bindings for S
 =cut
 
 package StradaGUI::Raylib;
-version "1.0.0";
+version "1.0.1";
 
 __C__ {
 #include <stdlib.h>

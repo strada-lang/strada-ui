@@ -3,7 +3,7 @@
 # and `gtk4` backends without changing a single line of application logic.
 
 package StradaGUI;
-version "1.0.0";
+version "1.0.1";
 
 use StradaGUI::LibUI;
 

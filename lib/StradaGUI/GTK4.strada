@@ -55,7 +55,7 @@ hashes and arrays are shared. Store mutable UI state in a hash
 =cut
 
 package StradaGUI::GTK4;
-version "1.0.0";
+version "1.0.1";
 
 __C__ {
 #include <stdlib.h>
