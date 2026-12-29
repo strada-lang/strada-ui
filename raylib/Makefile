@@ -15,6 +15,17 @@ endif
 RAYLIB_CFLAGS := $(shell $(PKG_CONFIG) --cflags raylib 2>/dev/null)
 RAYLIB_LIBS   := $(shell $(PKG_CONFIG) --libs raylib 2>/dev/null | sed -E 's/-framework[[:space:]]+([^[:space:]]+)/-Wl,-framework,\1/g')
 
+# One job per core, unless make is given -j itself. A make started by another
+# one shares that one's jobs.
+BUILD_JOBS ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
+ifeq ($(MAKELEVEL),0)
+MAKEFLAGS += -j$(BUILD_JOBS)
+endif
+# "make clean all" does one after the other
+ifneq ($(filter clean distclean reset uninstall,$(MAKECMDGOALS)),)
+.NOTPARALLEL:
+endif
+
 EXAMPLES = examples/starfighter$(EXE_EXT) examples/cube3d$(EXE_EXT)
 TESTS    = t/test_raylib$(EXE_EXT)
 

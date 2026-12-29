@@ -1,5 +1,16 @@
 # Top-level Makefile for strada-ui
 
+# One job per core, unless make is given -j itself. A make started by another
+# one shares that one's jobs.
+BUILD_JOBS ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
+ifeq ($(MAKELEVEL),0)
+MAKEFLAGS += -j$(BUILD_JOBS)
+endif
+# "make clean all" does one after the other
+ifneq ($(filter clean distclean reset uninstall,$(MAKECMDGOALS)),)
+.NOTPARALLEL:
+endif
+
 .PHONY: all libui gtk4 webview mobile stradagui raylib test test-libui test-gtk4 test-webview test-mobile test-stradagui test-raylib clean
 
 all: libui gtk4 webview mobile stradagui raylib
@@ -36,7 +47,8 @@ test-webview:
 test-mobile:
 	$(MAKE) -C mobile test
 
-test-stradagui:
+# links the objects these two build
+test-stradagui: test-libui test-gtk4
 	$(MAKE) -C stradagui test
 
 test-raylib:
